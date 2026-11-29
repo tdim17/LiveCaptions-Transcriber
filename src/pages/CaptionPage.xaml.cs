@@ -21,9 +21,6 @@ namespace LiveCaptionsTranscriber
         private MainWindow? ownerWindow;
         private bool isEditing;
         private string editOriginalText = string.Empty;
-        private string lastEditText = string.Empty;
-        private bool suppressEditHistory;
-        private readonly Stack<string> editUndoHistory = new();
         public static CaptionPage Instance => instance;
 
         public CaptionPage()
@@ -108,12 +105,9 @@ namespace LiveCaptionsTranscriber
                 return;
 
             editOriginalText = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
-            suppressEditHistory = true;
             FullTranscription.SetCurrentValue(TextBox.TextProperty, editOriginalText);
-            suppressEditHistory = false;
             FullTranscription.IsReadOnly = false;
-            editUndoHistory.Clear();
-            lastEditText = editOriginalText;
+            ResetEditHistory();
             isEditing = true;
             FullTranscription.Focus();
             FullTranscription.CaretIndex = FullTranscription.Text.Length;
@@ -122,37 +116,45 @@ namespace LiveCaptionsTranscriber
 
         private void UndoButton_Click(object sender, RoutedEventArgs e)
         {
-            if (!isEditing || editUndoHistory.Count == 0)
+            if (!isEditing || !FullTranscription.CanUndo)
                 return;
 
-            string previousText = editUndoHistory.Pop();
-            suppressEditHistory = true;
-            FullTranscription.SetCurrentValue(TextBox.TextProperty, previousText);
-            suppressEditHistory = false;
-            lastEditText = previousText;
+            FullTranscription.Undo();
             FullTranscription.Focus();
-            RefreshRecordingControls();
+            RefreshEditCommandStates();
+        }
+
+        private void RedoButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!isEditing || !FullTranscription.CanRedo)
+                return;
+
+            FullTranscription.Redo();
+            FullTranscription.Focus();
+            RefreshEditCommandStates();
         }
 
         private void FullTranscription_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (isEditing && !suppressEditHistory &&
-                !string.Equals(FullTranscription.Text, lastEditText, StringComparison.Ordinal))
-            {
-                editUndoHistory.Push(lastEditText);
-                lastEditText = FullTranscription.Text;
-            }
-
-            if (UndoButton != null)
-                UndoButton.IsEnabled = isEditing && editUndoHistory.Count > 0;
+            RefreshEditCommandStates();
         }
 
         private void FullTranscription_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (isEditing && e.Key == Key.Z &&
-                Keyboard.Modifiers == ModifierKeys.Control)
+            if (!isEditing)
+                return;
+
+            ModifierKeys modifiers = Keyboard.Modifiers;
+            if (e.Key == Key.Z && modifiers == ModifierKeys.Control)
             {
                 UndoButton_Click(sender, e);
+                e.Handled = true;
+            }
+            else if ((e.Key == Key.Z &&
+                      modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) ||
+                     (e.Key == Key.Y && modifiers == ModifierKeys.Control))
+            {
+                RedoButton_Click(sender, e);
                 e.Handled = true;
             }
         }
@@ -233,17 +235,30 @@ namespace LiveCaptionsTranscriber
         {
             isEditing = false;
             FullTranscription.IsReadOnly = true;
-            suppressEditHistory = true;
             FullTranscription.SetCurrentValue(
                 TextBox.TextProperty,
                 restoreOriginal
                     ? editOriginalText
                     : Transcriber.Caption?.FullTranscriptionText ?? string.Empty);
-            suppressEditHistory = false;
-            editUndoHistory.Clear();
+            ResetEditHistory();
             editOriginalText = string.Empty;
-            lastEditText = string.Empty;
             RefreshRecordingControls();
+        }
+
+        private void ResetEditHistory()
+        {
+            int undoLimit = FullTranscription.UndoLimit;
+            FullTranscription.UndoLimit = 0;
+            FullTranscription.UndoLimit = undoLimit > 0 ? undoLimit : 100;
+            RefreshEditCommandStates();
+        }
+
+        private void RefreshEditCommandStates()
+        {
+            if (UndoButton != null)
+                UndoButton.IsEnabled = isEditing && FullTranscription.CanUndo;
+            if (RedoButton != null)
+                RedoButton.IsEnabled = isEditing && FullTranscription.CanRedo;
         }
 
         private async void StartButton_Click(object sender, RoutedEventArgs e)
@@ -311,7 +326,8 @@ namespace LiveCaptionsTranscriber
             CopyButton.IsEnabled = !isStarting;
             ClearButton.IsEnabled = isEditing;
             EditButton.IsEnabled = !isEditing && state == RecordingState.Paused;
-            UndoButton.IsEnabled = isEditing && editUndoHistory.Count > 0;
+            UndoButton.IsEnabled = isEditing && FullTranscription.CanUndo;
+            RedoButton.IsEnabled = isEditing && FullTranscription.CanRedo;
             SaveAsButton.IsEnabled = !isEditing &&
                 state is (RecordingState.Recording or RecordingState.Paused);
             ApplyEditButton.Visibility = isEditing

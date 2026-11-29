@@ -173,6 +173,14 @@
                         Icon="{ui:SymbolIcon ArrowUndo20}"
                         ToolTip="Undo last edit" />
                     <ui:Button
+                        x:Name="RedoButton"
+                        Width="42"
+                        Height="36"
+                        Margin="0,0,6,0"
+                        Click="RedoButton_Click"
+                        Icon="{ui:SymbolIcon ArrowRedo20}"
+                        ToolTip="Redo last undone edit" />
+                    <ui:Button
                         x:Name="SaveAsButton"
                         Width="42"
                         Height="36"
@@ -225,7 +233,8 @@
                     TextBlock.LineHeight="22"
                     Padding="0,0,15,0"
                     IsReadOnly="True"
-                    IsUndoEnabled="False"
+                    IsUndoEnabled="True"
+                    UndoLimit="100"
                     TextWrapping="Wrap"
                     Text="{Binding FullTranscriptionText, Mode=OneWay, UpdateSourceTrigger=PropertyChanged}"
                     TextChanged="FullTranscription_TextChanged"

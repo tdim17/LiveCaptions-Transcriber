@@ -28,6 +28,29 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Opacity" Value="0" />
         </Style>
+        <Style x:Key="OverlaySelectableTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="SelectionBrush" Value="#FF007A99" />
+            <Setter Property="SelectionTextBrush" Value="#FFFFFFFF" />
+            <Setter Property="SelectionOpacity" Value="0.65" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer
+                                x:Name="PART_ContentHost"
+                                Background="Transparent"
+                                Focusable="False" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid>
@@ -153,6 +176,7 @@
                         HorizontalScrollBarVisibility="Disabled">
                         <TextBox
                             x:Name="LiveCaptionPreviewText"
+                            Style="{StaticResource OverlaySelectableTextBoxStyle}"
                             FontSize="16"
                             Foreground="#FFFFFFFF"
                             Background="Transparent"
