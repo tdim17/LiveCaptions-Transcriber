@@ -16,6 +16,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <Grid.Resources>
@@ -107,6 +108,7 @@
                         Padding="12,8"
                         Click="RawLogButton_Click"
                         Appearance="Secondary"
+                        BorderThickness="1"
                         ToolTip="Record raw Live Captions snapshots for this session" />
                 </StackPanel>
                 <Border
@@ -136,8 +138,13 @@
                     <ui:Button
                         x:Name="OpenResultsButton"
                         Width="30"
-                        Height="26"
+                        Height="30"
+                        MinWidth="0"
+                        MinHeight="0"
                         Margin="5,0,0,0"
+                        Padding="0"
+                        HorizontalContentAlignment="Center"
+                        VerticalContentAlignment="Center"
                         Appearance="Transparent"
                         Click="OpenResultsButton_Click"
                         ToolTip="Open Results_txt folder">
@@ -224,9 +231,106 @@
             </StackPanel>
         </ui:Card>
 
+        <!-- Find and Replace -->
+        <ui:Card
+            x:Name="SearchPanel"
+            Grid.Row="2"
+            Margin="0,5,0,0"
+            Padding="8"
+            Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    Text="Find" />
+                <TextBox
+                    x:Name="SearchTextBox"
+                    Grid.Row="0"
+                    Grid.Column="1"
+                    MinWidth="120"
+                    Margin="0,0,8,0"
+                    Padding="6,3"
+                    TextChanged="SearchTextBox_TextChanged" />
+                <TextBlock
+                    x:Name="SearchResultText"
+                    Grid.Row="0"
+                    Grid.Column="2"
+                    MinWidth="48"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    Text="0 / 0"
+                    TextAlignment="Center" />
+                <ui:Button
+                    Grid.Row="0"
+                    Grid.Column="3"
+                    Margin="0,0,4,0"
+                    Padding="9,4"
+                    Content="Previous"
+                    Click="PreviousMatchButton_Click"
+                    ToolTip="Previous match (Shift+Enter)" />
+                <ui:Button
+                    Grid.Row="0"
+                    Grid.Column="4"
+                    Margin="0,0,4,0"
+                    Padding="9,4"
+                    Content="Next"
+                    Click="NextMatchButton_Click"
+                    ToolTip="Next match (Enter)" />
+                <ui:Button
+                    Grid.Row="0"
+                    Grid.Column="5"
+                    Padding="9,4"
+                    Content="Close"
+                    Click="CloseSearchButton_Click"
+                    ToolTip="Close search (Esc)" />
+                <StackPanel
+                    x:Name="ReplaceControls"
+                    Grid.Row="1"
+                    Grid.ColumnSpan="6"
+                    Margin="0,7,0,0"
+                    Orientation="Horizontal"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center"
+                        Text="Replace with" />
+                    <TextBox
+                        x:Name="ReplaceTextBox"
+                        Width="220"
+                        Margin="0,0,10,0"
+                        Padding="6,3" />
+                    <CheckBox
+                        x:Name="RememberCorrectionCheckBox"
+                        Margin="0,0,10,0"
+                        VerticalAlignment="Center"
+                        Content="Remember correction" />
+                    <ui:Button
+                        x:Name="ReplaceAllButton"
+                        Padding="10,4"
+                        Content="Replace All"
+                        Click="ReplaceAllButton_Click"
+                        ToolTip="Replace existing matches and apply the rule to new captions" />
+                </StackPanel>
+            </Grid>
+        </ui:Card>
+
         <!-- Full Transcription -->
         <ui:Card
-            Grid.Row="2"
+            Grid.Row="3"
             Margin="0,5,0,0"
             Padding="8"
             HorizontalAlignment="Stretch"
@@ -242,7 +346,9 @@
                 LostKeyboardFocus="TranscriptionScrollViewer_LostKeyboardFocus"
                 PreviewMouseLeftButtonDown="TranscriptionScrollViewer_PreviewMouseLeftButtonDown"
                 PreviewMouseLeftButtonUp="TranscriptionScrollViewer_PreviewMouseLeftButtonUp"
+                PreviewMouseMove="TranscriptionScrollViewer_PreviewMouseMove"
                 PreviewMouseWheel="TranscriptionScrollViewer_PreviewMouseWheel"
+                LostMouseCapture="TranscriptionScrollViewer_LostMouseCapture"
                 ScrollChanged="TranscriptionScrollViewer_ScrollChanged">
                 <TextBox
                     x:Name="FullTranscription"

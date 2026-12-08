@@ -24,8 +24,12 @@ namespace LiveCaptionsTranscriber
         private bool isApplyingTranscriptView;
         private bool transcriptPointerDown;
         private bool rawLogRequested;
+        private bool isSearchOpen;
+        private bool replaceMode;
         private int transcriptRefreshPending;
+        private int currentSearchMatch = -1;
         private string editOriginalText = string.Empty;
+        private readonly List<int> searchMatches = new();
         public static CaptionPage Instance => instance;
 
         public CaptionPage()
@@ -180,6 +184,148 @@ namespace LiveCaptionsTranscriber
             }
         }
 
+        private void OpenSearch(bool showReplace)
+        {
+            isSearchOpen = true;
+            replaceMode = showReplace;
+            SearchPanel.Visibility = Visibility.Visible;
+            ReplaceControls.Visibility = showReplace
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            HoldTranscriptView();
+            RefreshSearchResults(selectFirst: SearchTextBox.Text.Length > 0);
+            SearchTextBox.Focus();
+            SearchTextBox.SelectAll();
+        }
+
+        private void CloseSearch()
+        {
+            if (!isSearchOpen)
+                return;
+
+            isSearchOpen = false;
+            replaceMode = false;
+            SearchPanel.Visibility = Visibility.Collapsed;
+            ReplaceControls.Visibility = Visibility.Collapsed;
+            FullTranscription.Select(0, 0);
+            searchMatches.Clear();
+            currentSearchMatch = -1;
+            ReleaseTranscriptView();
+        }
+
+        private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (isSearchOpen)
+                RefreshSearchResults(selectFirst: true);
+        }
+
+        private void RefreshSearchResults(bool selectFirst)
+        {
+            searchMatches.Clear();
+            currentSearchMatch = -1;
+            string query = SearchTextBox.Text;
+            if (!string.IsNullOrEmpty(query))
+            {
+                int position = 0;
+                while (position <= FullTranscription.Text.Length - query.Length)
+                {
+                    int match = FullTranscription.Text.IndexOf(
+                        query,
+                        position,
+                        StringComparison.OrdinalIgnoreCase);
+                    if (match < 0)
+                        break;
+                    searchMatches.Add(match);
+                    position = match + Math.Max(1, query.Length);
+                }
+            }
+
+            SearchResultText.Text = searchMatches.Count == 0
+                ? "0 / 0"
+                : $"1 / {searchMatches.Count}";
+            if (selectFirst && searchMatches.Count > 0)
+            {
+                currentSearchMatch = 0;
+                SelectCurrentSearchMatch();
+            }
+        }
+
+        private void SelectCurrentSearchMatch()
+        {
+            if (currentSearchMatch < 0 || currentSearchMatch >= searchMatches.Count)
+                return;
+
+            int start = searchMatches[currentSearchMatch];
+            FullTranscription.Select(start, SearchTextBox.Text.Length);
+            Rect matchBounds = FullTranscription.GetRectFromCharacterIndex(start);
+            if (!matchBounds.IsEmpty)
+                FullTranscription.BringIntoView(matchBounds);
+            SearchResultText.Text =
+                $"{currentSearchMatch + 1} / {searchMatches.Count}";
+        }
+
+        private void MoveToSearchMatch(int direction)
+        {
+            if (searchMatches.Count == 0)
+                return;
+
+            currentSearchMatch = currentSearchMatch < 0
+                ? 0
+                : (currentSearchMatch + direction + searchMatches.Count) %
+                    searchMatches.Count;
+            SelectCurrentSearchMatch();
+        }
+
+        private void PreviousMatchButton_Click(object sender, RoutedEventArgs e) =>
+            MoveToSearchMatch(-1);
+
+        private void NextMatchButton_Click(object sender, RoutedEventArgs e) =>
+            MoveToSearchMatch(1);
+
+        private void CloseSearchButton_Click(object sender, RoutedEventArgs e) =>
+            CloseSearch();
+
+        private async void ReplaceAllButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!replaceMode || isEditing ||
+                Transcriber.CurrentRecordingState is not
+                    (RecordingState.Recording or RecordingState.Paused))
+                return;
+
+            string find = SearchTextBox.Text;
+            if (string.IsNullOrWhiteSpace(find))
+                return;
+
+            try
+            {
+                int replacements = await Task.Run(() => Transcriber.ApplyCorrection(
+                    find,
+                    ReplaceTextBox.Text,
+                    RememberCorrectionCheckBox.IsChecked == true));
+                if (replacements == 0)
+                {
+                    SearchResultText.Text = "0 / 0";
+                    return;
+                }
+
+                string latest = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+                transcriptViewBuffer.Reset(latest);
+                transcriptViewBuffer.Hold();
+                ApplyTranscriptView(latest, scrollToBottom: false);
+                RefreshSearchResults(selectFirst: true);
+                ownerWindow?.ShowSnackbar(
+                    "Replacement applied",
+                    $"Replaced {replacements} occurrence(s)." );
+            }
+            catch (Exception exception)
+            {
+                ownerWindow?.ShowSnackbar(
+                    "Unable to apply replacement",
+                    exception.Message,
+                    true);
+            }
+        }
+
         private void FullTranscription_SelectionChanged(
             object sender,
             RoutedEventArgs e)
@@ -241,6 +387,33 @@ namespace LiveCaptionsTranscriber
                 ReleaseTranscriptView();
         }
 
+        private void TranscriptionScrollViewer_LostMouseCapture(
+            object sender,
+            MouseEventArgs e)
+        {
+            transcriptPointerDown = false;
+        }
+
+        private void TranscriptionScrollViewer_PreviewMouseMove(
+            object sender,
+            MouseEventArgs e)
+        {
+            if (isEditing || !transcriptPointerDown ||
+                e.LeftButton != MouseButtonState.Pressed)
+                return;
+
+            Point position = e.GetPosition(TranscriptionScrollViewer);
+            bool outside = position.X < 0 || position.Y < 0 ||
+                position.X > TranscriptionScrollViewer.ActualWidth ||
+                position.Y > TranscriptionScrollViewer.ActualHeight;
+            if (!outside)
+                return;
+
+            transcriptPointerDown = false;
+            Mouse.Capture(null);
+            e.Handled = true;
+        }
+
         private void TranscriptionScrollViewer_PreviewMouseWheel(
             object sender,
             MouseWheelEventArgs e)
@@ -274,7 +447,8 @@ namespace LiveCaptionsTranscriber
         private void CaptionPage_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (isEditing || e.OriginalSource is not DependencyObject source ||
-                IsDescendantOrSelf(source, TranscriptionScrollViewer))
+                IsDescendantOrSelf(source, TranscriptionScrollViewer) ||
+                isSearchOpen && IsDescendantOrSelf(source, SearchPanel))
                 return;
 
             ReleaseTranscriptView();
@@ -282,6 +456,32 @@ namespace LiveCaptionsTranscriber
 
         private void CaptionPage_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            ModifierKeys modifiers = Keyboard.Modifiers;
+            if (e.Key == Key.F && modifiers == ModifierKeys.Control)
+            {
+                OpenSearch(showReplace: false);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.H && modifiers == ModifierKeys.Control)
+            {
+                OpenSearch(showReplace: true);
+                e.Handled = true;
+                return;
+            }
+            if (isSearchOpen && e.Key == Key.Enter)
+            {
+                MoveToSearchMatch(
+                    modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
+                e.Handled = true;
+                return;
+            }
+            if (isSearchOpen && e.Key == Key.Escape)
+            {
+                CloseSearch();
+                e.Handled = true;
+                return;
+            }
             if (!isEditing && e.Key == Key.Escape && transcriptViewBuffer.IsHeld)
             {
                 ReleaseTranscriptView();
@@ -291,7 +491,7 @@ namespace LiveCaptionsTranscriber
 
         private void OwnerWindow_Deactivated(object? sender, EventArgs e)
         {
-            if (!isEditing)
+            if (!isEditing && !isSearchOpen)
                 ReleaseTranscriptView();
         }
 
@@ -303,7 +503,7 @@ namespace LiveCaptionsTranscriber
 
         private void ReleaseTranscriptView()
         {
-            if (isEditing || !transcriptViewBuffer.IsHeld)
+            if (isEditing || isSearchOpen || !transcriptViewBuffer.IsHeld)
                 return;
 
             transcriptViewBuffer.Receive(
@@ -358,6 +558,14 @@ namespace LiveCaptionsTranscriber
                     : VisualTreeHelper.GetParent(current);
             }
             return false;
+        }
+
+        public void PrepareForWindowDrag()
+        {
+            transcriptPointerDown = false;
+            if (Mouse.Captured is DependencyObject captured &&
+                IsDescendantOrSelf(captured, TranscriptionScrollViewer))
+                Mouse.Capture(null);
         }
 
         private async void ApplyEditButton_Click(object sender, RoutedEventArgs e)
@@ -544,19 +752,30 @@ namespace LiveCaptionsTranscriber
             ResumeButton.IsEnabled = !isEditing && state == RecordingState.Paused;
             StopButton.IsEnabled = !isEditing &&
                 state is (RecordingState.Recording or RecordingState.Paused);
-            RawLogButton.IsEnabled = !isEditing &&
+            bool canToggleRawLog = !isEditing &&
                 state is (RecordingState.Ready or RecordingState.Stopped);
+            RawLogButton.IsEnabled = true;
+            RawLogButton.IsHitTestVisible = canToggleRawLog;
+            RawLogButton.Focusable = canToggleRawLog;
+            RawLogButton.Opacity = 1;
             RawLogButton.Content = rawLogRequested ? "Raw Log: ON" : "Raw Log: OFF";
             if (rawLogRequested)
             {
                 RawLogButton.Background =
                     new SolidColorBrush(Color.FromRgb(255, 193, 7));
                 RawLogButton.Foreground = Brushes.Black;
+                RawLogButton.BorderBrush =
+                    new SolidColorBrush(Color.FromRgb(138, 101, 0));
+                RawLogButton.BorderThickness = new Thickness(2);
+                RawLogButton.FontWeight = FontWeights.SemiBold;
             }
             else
             {
                 RawLogButton.ClearValue(Control.BackgroundProperty);
                 RawLogButton.ClearValue(Control.ForegroundProperty);
+                RawLogButton.ClearValue(Control.BorderBrushProperty);
+                RawLogButton.BorderThickness = new Thickness(1);
+                RawLogButton.ClearValue(Control.FontWeightProperty);
             }
             CopyButton.IsEnabled = !isStarting;
             ClearButton.IsEnabled = isEditing;
@@ -572,6 +791,8 @@ namespace LiveCaptionsTranscriber
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             FullTranscription.IsReadOnly = !isEditing;
+            ReplaceAllButton.IsEnabled = !isEditing &&
+                state is (RecordingState.Recording or RecordingState.Paused);
 
             RecordingStatusText.Text = state switch
             {

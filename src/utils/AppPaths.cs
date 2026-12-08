@@ -24,5 +24,8 @@ namespace LiveCaptionsTranscriber.utils
 
         public static readonly string TranscriptsDirectory =
             Path.Combine(ProductParentDirectory, "Results_txt");
+
+        public static readonly string CorrectionsFile =
+            Path.Combine(ProductParentDirectory, "transcript-corrections.json");
     }
 }

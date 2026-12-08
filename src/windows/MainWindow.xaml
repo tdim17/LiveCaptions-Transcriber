@@ -30,11 +30,19 @@
             </Grid.RowDefinitions>
 
             <ui:TitleBar
+                x:Name="MainTitleBar"
                 Grid.Row="0"
                 Height="27"
+                Cursor="Arrow"
+                PreviewMouseLeftButtonDown="MainTitleBar_PreviewMouseLeftButtonDown"
                 ShowMaximize="False">
                 <ui:TitleBar.Header>
-                    <ui:TextBlock Padding="15,0,0,0" VerticalAlignment="Center">LiveCaptions Transcriber</ui:TextBlock>
+                    <ui:TextBlock
+                        Padding="15,0,0,0"
+                        VerticalAlignment="Center"
+                        Cursor="Arrow"
+                        Focusable="False"
+                        IsHitTestVisible="False">LiveCaptions Transcriber</ui:TextBlock>
                 </ui:TitleBar.Header>
                 <ui:TitleBar.TrailingContent>
                     <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">

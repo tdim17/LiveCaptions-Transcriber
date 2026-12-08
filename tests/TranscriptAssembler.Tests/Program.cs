@@ -100,6 +100,31 @@ static void RollingWindowKeepsDroppedHistory()
         nameof(RollingWindowKeepsDroppedHistory) + " committed text");
 }
 
+static void RepeatedLeadingWordDoesNotDropRolledSentence()
+{
+    const string cards =
+        "Cards Optimizer puts your points in one place and shows you what they're worth.";
+    const string compare =
+        "And compare the best redemption options from airline miles to cash back to transfers " +
+        "so you can make every point travel further.";
+    const string upgrade =
+        "And upgrade from uncertainty to first class. Download the app to get started.";
+
+    var assembler = new TranscriptAssembler();
+    assembler.Apply($"{cards} {compare} {upgrade}");
+    assembler.Apply($"{compare} {upgrade} Hockey is back on ESPN.");
+    var update = assembler.Apply(
+        $"{upgrade} Hockey is back on ESPN. Welcome back to ABC News Live.");
+
+    AssertTrue(
+        update.FullText.Contains(compare, StringComparison.Ordinal),
+        nameof(RepeatedLeadingWordDoesNotDropRolledSentence) + " retained");
+    AssertTrue(
+        update.FullText.IndexOf(compare, StringComparison.Ordinal) <
+        update.FullText.IndexOf(upgrade, StringComparison.Ordinal),
+        nameof(RepeatedLeadingWordDoesNotDropRolledSentence) + " order");
+}
+
 static void PreviousSentenceCanStillChange()
 {
     var assembler = new TranscriptAssembler();
@@ -337,8 +362,22 @@ static void HeldTranscriptViewDefersUpdatesUntilRelease()
         nameof(HeldTranscriptViewDefersUpdatesUntilRelease) + " released state");
 }
 
+static void CorrectionRulesHandlePhrasesAcronymsAndPossessives()
+{
+    var corrections = new TranscriptCorrectionService();
+    corrections.AddRule("Jensen Wong", "Jensen Huang", remember: false);
+    corrections.AddRule("Ceos", "CEOs", remember: false);
+
+    AssertEqual(
+        "Jensen Huang met other CEOs. Jensen Huang's answer followed.",
+        corrections.Apply(
+            "Jensen Wong met other Ceos. Jensen Wong's answer followed."),
+        nameof(CorrectionRulesHandlePhrasesAcronymsAndPossessives));
+}
+
 TemporaryPeriodsAreReplaced();
 RollingWindowKeepsDroppedHistory();
+RepeatedLeadingWordDoesNotDropRolledSentence();
 PreviousSentenceCanStillChange();
 VisibleSentencesStayMutable();
 ChangesBeyondSafetyWindowAreReported();
@@ -355,5 +394,6 @@ ResumePreservesVeryShortWantedPhrases();
 EditedFrozenTextSurvivesResume();
 EarlierBlocksRemainEditableAfterSeveralResumes();
 HeldTranscriptViewDefersUpdatesUntilRelease();
+CorrectionRulesHandlePhrasesAcronymsAndPossessives();
 
 Console.WriteLine("All TranscriptAssembler tests passed.");

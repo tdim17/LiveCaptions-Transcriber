@@ -6,6 +6,7 @@ namespace LiveCaptionsTranscriber.utils
     public sealed partial class TranscriptAssembler
     {
         private const int MinimumAnchorCharacters = 12;
+        private const int MaximumLeadingAnchorDrift = 8;
 
         private string document = string.Empty;
         private string previousWindow = string.Empty;
@@ -62,7 +63,9 @@ namespace LiveCaptionsTranscriber.utils
                 bool sameLeadingWord = HaveSameLeadingWord(previousWindow, currentWindow);
                 if (anchor.CharacterLength < MinimumAnchorCharacters)
                 {
-                    if (sameLeadingWord)
+                    if (sameLeadingWord &&
+                        previousWindow.Length < 100 &&
+                        currentWindow.Length >= previousWindow.Length)
                     {
                         document = document[..windowStart] + currentWindow;
                     }
@@ -83,7 +86,11 @@ namespace LiveCaptionsTranscriber.utils
                 }
                 else
                 {
-                    int newWindowStart = sameLeadingWord
+                    bool sameWindowStart = sameLeadingWord &&
+                        Math.Abs(
+                            anchor.PreviousCharacterIndex -
+                            anchor.CurrentCharacterIndex) <= MaximumLeadingAnchorDrift;
+                    int newWindowStart = sameWindowStart
                         ? windowStart
                         : Math.Clamp(
                             windowStart + anchor.PreviousCharacterIndex - anchor.CurrentCharacterIndex,

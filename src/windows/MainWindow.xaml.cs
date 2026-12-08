@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 using System.Diagnostics;
@@ -64,6 +65,13 @@ namespace LiveCaptionsTranscriber
         private void TopmostButton_Click(object sender, RoutedEventArgs e)
         {
             ToggleTopmost(!this.Topmost);
+        }
+
+        private void MainTitleBar_PreviewMouseLeftButtonDown(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            CaptionPage.Instance?.PrepareForWindowDrag();
         }
 
         private async void MicrophoneButton_Click(object sender, RoutedEventArgs e)
