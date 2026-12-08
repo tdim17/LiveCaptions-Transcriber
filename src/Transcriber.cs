@@ -320,7 +320,7 @@ namespace LiveCaptionsTranscriber
             }
         }
 
-        public static void StartRecording()
+        public static void StartRecording(bool enableRawCaptionLog = false)
         {
             if (!TryChangeState(
                     new[] { RecordingState.Ready, RecordingState.Stopped },
@@ -329,6 +329,11 @@ namespace LiveCaptionsTranscriber
 
             try
             {
+                if (enableRawCaptionLog)
+                    RawCaptionRecorder.StartSession();
+                else
+                    RawCaptionRecorder.StopSession();
+
                 AutomationElement preparedWindow = EnsureLiveCaptions();
                 lock (transcriptLock)
                 {
@@ -345,6 +350,7 @@ namespace LiveCaptionsTranscriber
             }
             catch
             {
+                RawCaptionRecorder.StopSession();
                 TranscriptFileWriter.EndSession();
                 ChangeState(RecordingState.Ready);
                 throw;
@@ -429,6 +435,7 @@ namespace LiveCaptionsTranscriber
             }
 
             TranscriptFileWriter.EndSession();
+            RawCaptionRecorder.StopSession();
             RecordingStateChanged?.Invoke();
             LiveCaptionsOptionsChanged?.Invoke();
         }
@@ -481,6 +488,7 @@ namespace LiveCaptionsTranscriber
                 FreezeCurrentSegment();
             }
             TranscriptFileWriter.EndSession();
+            RawCaptionRecorder.StopSession();
 
             while (pendingTextQueue.TryDequeue(out string? text))
             {

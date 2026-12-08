@@ -11,28 +11,38 @@ namespace LiveCaptionsTranscriber.utils
         private static string? lastText;
 
         public static string? LogPath { get; private set; }
-
-        static RawCaptionRecorder()
+        public static bool IsActive
         {
-            if (!File.Exists(AppPaths.DiagnosticFlagFile))
-                return;
-
-            try
+            get
             {
-                Directory.CreateDirectory(AppPaths.DiagnosticsDirectory);
-                LogPath = Path.Combine(
-                    AppPaths.DiagnosticsDirectory,
-                    $"raw-captions-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.jsonl");
-                writer = new StreamWriter(LogPath, false, new UTF8Encoding(false))
-                {
-                    AutoFlush = true
-                };
+                lock (SyncRoot)
+                    return writer != null;
             }
-            catch (Exception ex)
+        }
+
+        public static void StartSession()
+        {
+            lock (SyncRoot)
             {
-                Console.Error.WriteLine($"[WARNING] Raw caption logging disabled: {ex.Message}");
-                writer = null;
-                LogPath = null;
+                CloseWriterLocked();
+                try
+                {
+                    Directory.CreateDirectory(AppPaths.DiagnosticsDirectory);
+                    LogPath = Path.Combine(
+                        AppPaths.DiagnosticsDirectory,
+                        $"raw-captions-{DateTimeOffset.Now:yyyyMMdd-HHmmss-fff}.jsonl");
+                    writer = new StreamWriter(LogPath, false, new UTF8Encoding(false))
+                    {
+                        AutoFlush = true
+                    };
+                    lastText = null;
+                }
+                catch (Exception ex)
+                {
+                    CloseWriterLocked();
+                    throw new InvalidOperationException(
+                        "Unable to start the raw caption log.", ex);
+                }
             }
         }
 
@@ -55,20 +65,37 @@ namespace LiveCaptionsTranscriber.utils
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"[WARNING] Raw caption logging stopped: {ex.Message}");
-                    writer.Dispose();
-                    writer = null;
+                    CloseWriterLocked();
                 }
             }
         }
 
-        public static void Shutdown()
+        public static void StopSession()
         {
             lock (SyncRoot)
+                CloseWriterLocked();
+        }
+
+        public static void Shutdown() => StopSession();
+
+        private static void CloseWriterLocked()
+        {
+            try
             {
                 writer?.Flush();
-                writer?.Dispose();
-                writer = null;
             }
+            catch
+            {
+            }
+            try
+            {
+                writer?.Dispose();
+            }
+            catch
+            {
+            }
+            writer = null;
+            lastText = null;
         }
 
         private sealed record RawCaptionSnapshot(

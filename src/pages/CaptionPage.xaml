@@ -94,12 +94,20 @@
                         Foreground="#FFFFFF" />
                     <ui:Button
                         x:Name="StopButton"
+                        Margin="0,0,8,0"
                         Content="Stop"
                         Padding="15,8"
                         Click="StopButton_Click"
                         Appearance="Secondary"
                         Background="#F0F0F0"
                         BorderBrush="#B8B8B8" />
+                    <ui:Button
+                        x:Name="RawLogButton"
+                        Content="Raw Log: OFF"
+                        Padding="12,8"
+                        Click="RawLogButton_Click"
+                        Appearance="Secondary"
+                        ToolTip="Record raw Live Captions snapshots for this session" />
                 </StackPanel>
                 <Border
                     x:Name="RecordingStatusBanner"
@@ -132,8 +140,15 @@
                         Margin="5,0,0,0"
                         Appearance="Transparent"
                         Click="OpenResultsButton_Click"
-                        Icon="{ui:SymbolIcon FolderOpen20}"
-                        ToolTip="Open Results_txt folder" />
+                        ToolTip="Open Results_txt folder">
+                        <!-- Microsoft Fluent UI System Icons: Folder Open 20 Regular (MIT). -->
+                        <Path
+                            Width="20"
+                            Height="20"
+                            Data="M3.00026,5.5 V12.1041 L4.50091,9.50488 C5.03681,8.57668 6.02719,8.00488 7.09898,8.00488 L15.0003,8.00488 V7.5 C15.0003,6.67157 14.3287,6 13.5003,6 H9.50026 C9.36765,6 9.24047,5.94732 9.1467,5.85355 L7.4396,4.14645 C7.34583,4.05268 7.21865,4 7.08604,4 H4.50026 C3.67183,4 3.00026,4.67157 3.00026,5.5 Z M4.28361,15.9845 C4.35498,15.9947 4.42844,16 4.50373,16 H13.9012 C14.6157,16 15.276,15.6188 15.6332,15 L17.7955,11.2549 C18.3728,10.2549 17.6511,9.00488 16.4964,9.00488 L7.09898,9.00488 C6.38445,9.00488 5.7242,9.38608 5.36694,10.0049 L3.20469,13.75 C2.78223,14.4817 3.0553,15.3473 3.68462,15.7591 C3.86197,15.8742 4.06517,15.9529 4.28361,15.9845 Z M2.00026,14.4607 V5.5 C2.00026,4.11929 3.11955,3 4.50026,3 H7.08604 C7.48387,3 7.8654,3.15804 8.1467,3.43934 L9.70736,5 H13.5003 C14.881,5 16.0003,6.11929 16.0003,7.5 V8.00488 H16.4964 C18.4209,8.00488 19.6237,10.0882 18.6615,11.7549 L16.4992,15.5 C15.9633,16.4282 14.973,17 13.9012,17 H4.50026 C4.4378,17 4.37588,16.9977 4.31457,16.9932 C3.75344,16.9527 3.26124,16.7329 2.87665,16.4011 C2.36561,15.9642 2.03283,15.3249 2.00252,14.6073 C2.00031,14.5586 1.99955,14.5097 2.00026,14.4607 Z"
+                            Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                            Stretch="Uniform" />
+                    </ui:Button>
                 </StackPanel>
                 <StackPanel
                     Margin="0,8,0,0"
@@ -223,7 +238,12 @@
                 HorizontalAlignment="Stretch"
                 VerticalScrollBarVisibility="Auto"
                 HorizontalScrollBarVisibility="Disabled"
-                VerticalAlignment="Stretch">
+                VerticalAlignment="Stretch"
+                LostKeyboardFocus="TranscriptionScrollViewer_LostKeyboardFocus"
+                PreviewMouseLeftButtonDown="TranscriptionScrollViewer_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="TranscriptionScrollViewer_PreviewMouseLeftButtonUp"
+                PreviewMouseWheel="TranscriptionScrollViewer_PreviewMouseWheel"
+                ScrollChanged="TranscriptionScrollViewer_ScrollChanged">
                 <TextBox
                     x:Name="FullTranscription"
                     AcceptsReturn="True"
@@ -236,7 +256,7 @@
                     IsUndoEnabled="True"
                     UndoLimit="100"
                     TextWrapping="Wrap"
-                    Text="{Binding FullTranscriptionText, Mode=OneWay, UpdateSourceTrigger=PropertyChanged}"
+                    SelectionChanged="FullTranscription_SelectionChanged"
                     TextChanged="FullTranscription_TextChanged"
                     PreviewKeyDown="FullTranscription_PreviewKeyDown"
                     VerticalScrollBarVisibility="Disabled"

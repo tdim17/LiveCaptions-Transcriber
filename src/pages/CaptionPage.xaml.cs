@@ -19,7 +19,12 @@ namespace LiveCaptionsTranscriber
 
         private static CaptionPage instance;
         private MainWindow? ownerWindow;
+        private readonly TranscriptViewBuffer transcriptViewBuffer = new();
         private bool isEditing;
+        private bool isApplyingTranscriptView;
+        private bool transcriptPointerDown;
+        private bool rawLogRequested;
+        private int transcriptRefreshPending;
         private string editOriginalText = string.Empty;
         public static CaptionPage Instance => instance;
 
@@ -28,6 +33,13 @@ namespace LiveCaptionsTranscriber
             InitializeComponent();
             DataContext = Transcriber.Caption;
             instance = this;
+            FullTranscription.CommandBindings.Add(
+                new CommandBinding(
+                    ApplicationCommands.Copy,
+                    FullTranscription_CopyExecuted,
+                    FullTranscription_CopyCanExecute));
+            PreviewMouseDown += CaptionPage_PreviewMouseDown;
+            PreviewKeyDown += CaptionPage_PreviewKeyDown;
 
             Loaded += (s, e) =>
             {
@@ -37,9 +49,13 @@ namespace LiveCaptionsTranscriber
                 if (ownerWindow != null)
                 {
                     ownerWindow.RootNavigation.SizeChanged += RootNavigation_SizeChanged;
+                    ownerWindow.Deactivated += OwnerWindow_Deactivated;
                     ConstrainToNavigationViewport(
                         ownerWindow.RootNavigation.ActualHeight);
                 }
+                transcriptViewBuffer.Reset(
+                    Transcriber.Caption?.FullTranscriptionText ?? string.Empty);
+                ApplyTranscriptView(transcriptViewBuffer.LatestText, scrollToBottom: true);
                 RefreshRecordingControls();
             };
             Unloaded += (s, e) =>
@@ -49,6 +65,7 @@ namespace LiveCaptionsTranscriber
                 if (ownerWindow != null)
                 {
                     ownerWindow.RootNavigation.SizeChanged -= RootNavigation_SizeChanged;
+                    ownerWindow.Deactivated -= OwnerWindow_Deactivated;
                     ownerWindow = null;
                 }
             };
@@ -56,15 +73,17 @@ namespace LiveCaptionsTranscriber
 
         private void TranslatedChanged(object sender, PropertyChangedEventArgs e)
         {
-            // Auto-scroll to bottom when new transcription is added
-            if (!isEditing &&
-                e.PropertyName == nameof(Transcriber.Caption.FullTranscriptionText))
+            if (e.PropertyName != nameof(Transcriber.Caption.FullTranscriptionText) ||
+                Interlocked.Exchange(ref transcriptRefreshPending, 1) != 0)
+                return;
+
+            Dispatcher.BeginInvoke(new Action(() =>
             {
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    TranscriptionScrollViewer.ScrollToBottom();
-                }), DispatcherPriority.Background);
-            }
+                Interlocked.Exchange(ref transcriptRefreshPending, 0);
+                string latest = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+                if (transcriptViewBuffer.Receive(latest) && !isEditing)
+                    ApplyTranscriptView(latest, scrollToBottom: true);
+            }), DispatcherPriority.Background);
         }
 
         private void CopyButton_Click(object sender, RoutedEventArgs e)
@@ -104,7 +123,9 @@ namespace LiveCaptionsTranscriber
             if (isEditing || Transcriber.CurrentRecordingState != RecordingState.Paused)
                 return;
 
+            ReleaseTranscriptView();
             editOriginalText = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+            transcriptViewBuffer.Reset(editOriginalText);
             FullTranscription.SetCurrentValue(TextBox.TextProperty, editOriginalText);
             FullTranscription.IsReadOnly = false;
             ResetEditHistory();
@@ -159,6 +180,186 @@ namespace LiveCaptionsTranscriber
             }
         }
 
+        private void FullTranscription_SelectionChanged(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (!isEditing && !isApplyingTranscriptView &&
+                FullTranscription.SelectionLength > 0)
+                HoldTranscriptView();
+        }
+
+        private void FullTranscription_CopyCanExecute(
+            object sender,
+            CanExecuteRoutedEventArgs e)
+        {
+            e.CanExecute = FullTranscription.SelectionLength > 0;
+            e.Handled = true;
+        }
+
+        private void FullTranscription_CopyExecuted(
+            object sender,
+            ExecutedRoutedEventArgs e)
+        {
+            if (FullTranscription.SelectionLength <= 0)
+                return;
+
+            try
+            {
+                Clipboard.SetText(FullTranscription.SelectedText);
+                e.Handled = true;
+                if (!isEditing)
+                {
+                    Dispatcher.BeginInvoke(
+                        new Action(ReleaseTranscriptView),
+                        DispatcherPriority.Background);
+                }
+            }
+            catch
+            {
+                ShowTemporaryMessage("Failed to copy selection");
+            }
+        }
+
+        private void TranscriptionScrollViewer_PreviewMouseLeftButtonDown(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            if (isEditing)
+                return;
+
+            transcriptPointerDown = true;
+            HoldTranscriptView();
+        }
+
+        private void TranscriptionScrollViewer_PreviewMouseLeftButtonUp(
+            object sender,
+            MouseButtonEventArgs e)
+        {
+            transcriptPointerDown = false;
+            if (!isEditing && FullTranscription.SelectionLength == 0 && IsTranscriptAtBottom())
+                ReleaseTranscriptView();
+        }
+
+        private void TranscriptionScrollViewer_PreviewMouseWheel(
+            object sender,
+            MouseWheelEventArgs e)
+        {
+            if (!isEditing)
+                HoldTranscriptView();
+        }
+
+        private void TranscriptionScrollViewer_ScrollChanged(
+            object sender,
+            ScrollChangedEventArgs e)
+        {
+            if (!isEditing && !isApplyingTranscriptView &&
+                transcriptViewBuffer.IsHeld && !transcriptPointerDown &&
+                FullTranscription.SelectionLength == 0 && IsTranscriptAtBottom())
+                ReleaseTranscriptView();
+        }
+
+        private void TranscriptionScrollViewer_LostKeyboardFocus(
+            object sender,
+            KeyboardFocusChangedEventArgs e)
+        {
+            if (isEditing ||
+                e.NewFocus is DependencyObject nextFocus &&
+                IsDescendantOrSelf(nextFocus, TranscriptionScrollViewer))
+                return;
+
+            ReleaseTranscriptView();
+        }
+
+        private void CaptionPage_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (isEditing || e.OriginalSource is not DependencyObject source ||
+                IsDescendantOrSelf(source, TranscriptionScrollViewer))
+                return;
+
+            ReleaseTranscriptView();
+        }
+
+        private void CaptionPage_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!isEditing && e.Key == Key.Escape && transcriptViewBuffer.IsHeld)
+            {
+                ReleaseTranscriptView();
+                e.Handled = true;
+            }
+        }
+
+        private void OwnerWindow_Deactivated(object? sender, EventArgs e)
+        {
+            if (!isEditing)
+                ReleaseTranscriptView();
+        }
+
+        private void HoldTranscriptView()
+        {
+            if (!isEditing)
+                transcriptViewBuffer.Hold();
+        }
+
+        private void ReleaseTranscriptView()
+        {
+            if (isEditing || !transcriptViewBuffer.IsHeld)
+                return;
+
+            transcriptViewBuffer.Receive(
+                Transcriber.Caption?.FullTranscriptionText ?? string.Empty);
+            ApplyTranscriptView(transcriptViewBuffer.Release(), scrollToBottom: true);
+        }
+
+        private void ApplyTranscriptView(string text, bool scrollToBottom)
+        {
+            if (isEditing)
+                return;
+
+            isApplyingTranscriptView = true;
+            try
+            {
+                if (!string.Equals(FullTranscription.Text, text, StringComparison.Ordinal))
+                    FullTranscription.SetCurrentValue(TextBox.TextProperty, text);
+            }
+            finally
+            {
+                isApplyingTranscriptView = false;
+            }
+
+            if (scrollToBottom)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!isEditing && !transcriptViewBuffer.IsHeld)
+                        TranscriptionScrollViewer.ScrollToBottom();
+                }), DispatcherPriority.Background);
+            }
+        }
+
+        private bool IsTranscriptAtBottom()
+        {
+            return TranscriptionScrollViewer.ScrollableHeight <= 0 ||
+                TranscriptionScrollViewer.VerticalOffset >=
+                    TranscriptionScrollViewer.ScrollableHeight - 0.5;
+        }
+
+        private static bool IsDescendantOrSelf(
+            DependencyObject element,
+            DependencyObject ancestor)
+        {
+            DependencyObject? current = element;
+            while (current != null)
+            {
+                if (ReferenceEquals(current, ancestor))
+                    return true;
+                current = current is FrameworkContentElement contentElement
+                    ? contentElement.Parent
+                    : VisualTreeHelper.GetParent(current);
+            }
+            return false;
+        }
+
         private async void ApplyEditButton_Click(object sender, RoutedEventArgs e)
         {
             if (!isEditing)
@@ -211,6 +412,9 @@ namespace LiveCaptionsTranscriber
             await RunRecordingCommand(
                 () => Transcriber.StopRecordingAs(dialog.FileName),
                 "Unable to save transcript");
+            if (Transcriber.CurrentRecordingState == RecordingState.Stopped)
+                rawLogRequested = false;
+            RefreshRecordingControls();
         }
 
         private void OpenResultsButton_Click(object sender, RoutedEventArgs e)
@@ -235,11 +439,13 @@ namespace LiveCaptionsTranscriber
         {
             isEditing = false;
             FullTranscription.IsReadOnly = true;
-            FullTranscription.SetCurrentValue(
-                TextBox.TextProperty,
-                restoreOriginal
-                    ? editOriginalText
-                    : Transcriber.Caption?.FullTranscriptionText ?? string.Empty);
+            string displayedText = restoreOriginal
+                ? editOriginalText
+                : Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+            transcriptViewBuffer.Reset(displayedText);
+            isApplyingTranscriptView = true;
+            FullTranscription.SetCurrentValue(TextBox.TextProperty, displayedText);
+            isApplyingTranscriptView = false;
             ResetEditHistory();
             editOriginalText = string.Empty;
             RefreshRecordingControls();
@@ -263,7 +469,9 @@ namespace LiveCaptionsTranscriber
 
         private async void StartButton_Click(object sender, RoutedEventArgs e)
         {
-            await RunRecordingCommand(Transcriber.StartRecording, "Unable to start recording");
+            await RunRecordingCommand(
+                () => Transcriber.StartRecording(rawLogRequested),
+                "Unable to start recording");
         }
 
         private async void PauseButton_Click(object sender, RoutedEventArgs e)
@@ -279,6 +487,19 @@ namespace LiveCaptionsTranscriber
         private async void StopButton_Click(object sender, RoutedEventArgs e)
         {
             await RunRecordingCommand(Transcriber.StopRecording, "Unable to stop recording");
+            if (Transcriber.CurrentRecordingState == RecordingState.Stopped)
+                rawLogRequested = false;
+            RefreshRecordingControls();
+        }
+
+        private void RawLogButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (isEditing || Transcriber.CurrentRecordingState is not
+                (RecordingState.Ready or RecordingState.Stopped))
+                return;
+
+            rawLogRequested = !rawLogRequested;
+            RefreshRecordingControls();
         }
 
         private async Task RunRecordingCommand(Action command, string errorPrefix)
@@ -323,6 +544,20 @@ namespace LiveCaptionsTranscriber
             ResumeButton.IsEnabled = !isEditing && state == RecordingState.Paused;
             StopButton.IsEnabled = !isEditing &&
                 state is (RecordingState.Recording or RecordingState.Paused);
+            RawLogButton.IsEnabled = !isEditing &&
+                state is (RecordingState.Ready or RecordingState.Stopped);
+            RawLogButton.Content = rawLogRequested ? "Raw Log: ON" : "Raw Log: OFF";
+            if (rawLogRequested)
+            {
+                RawLogButton.Background =
+                    new SolidColorBrush(Color.FromRgb(255, 193, 7));
+                RawLogButton.Foreground = Brushes.Black;
+            }
+            else
+            {
+                RawLogButton.ClearValue(Control.BackgroundProperty);
+                RawLogButton.ClearValue(Control.ForegroundProperty);
+            }
             CopyButton.IsEnabled = !isStarting;
             ClearButton.IsEnabled = isEditing;
             EditButton.IsEnabled = !isEditing && state == RecordingState.Paused;

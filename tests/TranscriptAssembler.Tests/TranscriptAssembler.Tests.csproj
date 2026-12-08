@@ -10,5 +10,6 @@
     <Compile Include="..\..\src\utils\TranscriptParagraphFormatter.cs" Link="TranscriptParagraphFormatter.cs" />
     <Compile Include="..\..\src\utils\TranscriptDocumentFormatter.cs" Link="TranscriptDocumentFormatter.cs" />
     <Compile Include="..\..\src\utils\TranscriptSessionDocument.cs" Link="TranscriptSessionDocument.cs" />
+    <Compile Include="..\..\src\utils\TranscriptViewBuffer.cs" Link="TranscriptViewBuffer.cs" />
   </ItemGroup>
 </Project>

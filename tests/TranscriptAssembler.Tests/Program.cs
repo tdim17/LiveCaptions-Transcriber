@@ -315,6 +315,28 @@ static void ResumePreservesVeryShortWantedPhrases()
         nameof(ResumePreservesVeryShortWantedPhrases) + " OK");
 }
 
+static void HeldTranscriptViewDefersUpdatesUntilRelease()
+{
+    var view = new TranscriptViewBuffer();
+    AssertTrue(view.Receive("First visible text."),
+        nameof(HeldTranscriptViewDefersUpdatesUntilRelease) + " initial update");
+
+    view.Hold();
+    AssertTrue(!view.Receive("First visible text. New background text."),
+        nameof(HeldTranscriptViewDefersUpdatesUntilRelease) + " held update");
+    AssertEqual(
+        "First visible text. New background text.",
+        view.LatestText,
+        nameof(HeldTranscriptViewDefersUpdatesUntilRelease) + " latest text retained");
+
+    AssertEqual(
+        "First visible text. New background text.",
+        view.Release(),
+        nameof(HeldTranscriptViewDefersUpdatesUntilRelease) + " released text");
+    AssertTrue(!view.IsHeld,
+        nameof(HeldTranscriptViewDefersUpdatesUntilRelease) + " released state");
+}
+
 TemporaryPeriodsAreReplaced();
 RollingWindowKeepsDroppedHistory();
 PreviousSentenceCanStillChange();
@@ -332,5 +354,6 @@ ResumeWorksWithShortExcludedBaseline();
 ResumePreservesVeryShortWantedPhrases();
 EditedFrozenTextSurvivesResume();
 EarlierBlocksRemainEditableAfterSeveralResumes();
+HeldTranscriptViewDefersUpdatesUntilRelease();
 
 Console.WriteLine("All TranscriptAssembler tests passed.");
