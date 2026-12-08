@@ -10,19 +10,26 @@ namespace LiveCaptionsTranscriber.utils
         private readonly object syncRoot = new();
         private readonly string? persistentPath;
         private readonly List<TranscriptCorrectionRule> persistentRules = new();
-        private readonly List<TranscriptCorrectionRule> sessionRules = new();
+        private readonly List<ScopedTranscriptCorrectionRule> activeRules = new();
 
         public TranscriptCorrectionService(string? persistentPath = null)
         {
             this.persistentPath = persistentPath;
             LoadPersistentRules();
+            BeginSession();
         }
 
-        public void ResetSession()
+        public void BeginSession()
         {
             lock (syncRoot)
-                sessionRules.Clear();
+            {
+                activeRules.Clear();
+                activeRules.AddRange(persistentRules.Select(
+                    rule => new ScopedTranscriptCorrectionRule(rule, 0)));
+            }
         }
+
+        public void ResetSession() => BeginSession();
 
         public int CountMatches(string text, string find)
         {
@@ -34,6 +41,12 @@ namespace LiveCaptionsTranscriber.utils
 
         public void AddRule(string find, string replacement, bool remember)
         {
+            if (remember)
+            {
+                AddVocabularyRule(find, replacement, 0);
+                return;
+            }
+
             string normalizedFind = find.Trim();
             if (normalizedFind.Length == 0)
                 throw new ArgumentException("Text to find is required.", nameof(find));
@@ -41,30 +54,44 @@ namespace LiveCaptionsTranscriber.utils
             var rule = new TranscriptCorrectionRule(normalizedFind, replacement ?? string.Empty);
             lock (syncRoot)
             {
-                List<TranscriptCorrectionRule> target =
-                    remember ? persistentRules : sessionRules;
-                List<TranscriptCorrectionRule> persistentBackup =
-                    remember ? new List<TranscriptCorrectionRule>(persistentRules) : new();
-                List<TranscriptCorrectionRule> sessionBackup =
-                    remember ? new List<TranscriptCorrectionRule>(sessionRules) : new();
-                RemoveRule(target, normalizedFind);
-                target.Add(rule);
+                RemoveActiveRule(normalizedFind);
+                activeRules.Add(new ScopedTranscriptCorrectionRule(rule, 0));
+            }
+        }
 
-                if (remember)
+        public void AddVocabularyRule(
+            string find,
+            string replacement,
+            int applyFromIndex)
+        {
+            string normalizedFind = find.Trim();
+            if (normalizedFind.Length == 0)
+                throw new ArgumentException("Text to find is required.", nameof(find));
+
+            var rule = new TranscriptCorrectionRule(
+                normalizedFind,
+                replacement ?? string.Empty);
+            lock (syncRoot)
+            {
+                var persistentBackup = new List<TranscriptCorrectionRule>(persistentRules);
+                var activeBackup = new List<ScopedTranscriptCorrectionRule>(activeRules);
+                RemoveRule(persistentRules, normalizedFind);
+                persistentRules.Add(rule);
+                RemoveActiveRule(normalizedFind);
+                activeRules.Add(new ScopedTranscriptCorrectionRule(
+                    rule,
+                    Math.Max(0, applyFromIndex)));
+                try
                 {
-                    RemoveRule(sessionRules, normalizedFind);
-                    try
-                    {
-                        SavePersistentRules();
-                    }
-                    catch
-                    {
-                        persistentRules.Clear();
-                        persistentRules.AddRange(persistentBackup);
-                        sessionRules.Clear();
-                        sessionRules.AddRange(sessionBackup);
-                        throw;
-                    }
+                    SavePersistentRules();
+                }
+                catch
+                {
+                    persistentRules.Clear();
+                    persistentRules.AddRange(persistentBackup);
+                    activeRules.Clear();
+                    activeRules.AddRange(activeBackup);
+                    throw;
                 }
             }
         }
@@ -74,27 +101,48 @@ namespace LiveCaptionsTranscriber.utils
             if (string.IsNullOrEmpty(text))
                 return text ?? string.Empty;
 
-            List<TranscriptCorrectionRule> rules;
+            List<ScopedTranscriptCorrectionRule> rules;
             lock (syncRoot)
             {
-                var byFind = new Dictionary<string, TranscriptCorrectionRule>(
+                var byFind = new Dictionary<string, ScopedTranscriptCorrectionRule>(
                     StringComparer.OrdinalIgnoreCase);
-                foreach (TranscriptCorrectionRule rule in persistentRules)
-                    byFind[rule.Find] = rule;
-                foreach (TranscriptCorrectionRule rule in sessionRules)
-                    byFind[rule.Find] = rule;
+                foreach (ScopedTranscriptCorrectionRule rule in activeRules)
+                    byFind[rule.Rule.Find] = rule;
                 rules = byFind.Values
-                    .OrderByDescending(rule => rule.Find.Length)
+                    .OrderByDescending(rule => rule.Rule.Find.Length)
                     .ToList();
             }
 
             string result = text;
-            foreach (TranscriptCorrectionRule rule in rules)
+            foreach (ScopedTranscriptCorrectionRule scopedRule in rules)
             {
-                Regex pattern = CreatePattern(rule.Find);
-                result = pattern.Replace(result, _ => rule.Replace);
+                int start = Math.Min(scopedRule.ApplyFromIndex, result.Length);
+                Regex pattern = CreatePattern(scopedRule.Rule.Find);
+                string suffix = pattern.Replace(
+                    result[start..],
+                    _ => scopedRule.Rule.Replace);
+                result = result[..start] + suffix;
             }
             return result;
+        }
+
+        public string ReplaceAll(
+            string text,
+            string find,
+            string replacement,
+            out int replacementCount)
+        {
+            if (string.IsNullOrWhiteSpace(find))
+            {
+                replacementCount = 0;
+                return text;
+            }
+
+            Regex pattern = CreatePattern(find);
+            replacementCount = pattern.Matches(text).Count;
+            return replacementCount == 0
+                ? text
+                : pattern.Replace(text, _ => replacement ?? string.Empty);
         }
 
         private void LoadPersistentRules()
@@ -161,7 +209,18 @@ namespace LiveCaptionsTranscriber.utils
                 find,
                 StringComparison.OrdinalIgnoreCase));
         }
+
+        private void RemoveActiveRule(string find)
+        {
+            activeRules.RemoveAll(rule => string.Equals(
+                rule.Rule.Find,
+                find,
+                StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     public sealed record TranscriptCorrectionRule(string Find, string Replace);
+    public sealed record ScopedTranscriptCorrectionRule(
+        TranscriptCorrectionRule Rule,
+        int ApplyFromIndex);
 }

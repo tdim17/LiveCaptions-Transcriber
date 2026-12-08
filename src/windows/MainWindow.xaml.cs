@@ -74,6 +74,33 @@ namespace LiveCaptionsTranscriber
             CaptionPage.Instance?.PrepareForWindowDrag();
         }
 
+        private void MainWindow_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed ||
+                CaptionPage.Instance?.HasTranscriptMouseCapture() != true)
+                return;
+
+            Point position = e.GetPosition(this);
+            if (position.Y < 0 || position.Y > MainTitleBar.ActualHeight)
+                return;
+
+            CaptionPage.Instance.PrepareForWindowDrag();
+            Mouse.OverrideCursor = Cursors.Arrow;
+            try
+            {
+                DragMove();
+                e.Handled = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // The mouse button may have been released between events.
+            }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+            }
+        }
+
         private async void MicrophoneButton_Click(object sender, RoutedEventArgs e)
         {
             await ToggleMicrophoneAudio();

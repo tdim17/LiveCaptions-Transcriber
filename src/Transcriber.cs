@@ -18,6 +18,8 @@ namespace LiveCaptionsTranscriber
         private static readonly TranscriptSessionDocument sessionDocument = new();
         private static readonly TranscriptCorrectionService correctionService =
             new(AppPaths.CorrectionsFile);
+        private static readonly TargetedTranscriptCorrectionService
+            targetedCorrectionService = new();
         private static readonly object transcriptLock = new();
         private static readonly object recordingStateLock = new();
         private static readonly object liveCaptionsLock = new();
@@ -315,6 +317,7 @@ namespace LiveCaptionsTranscriber
                         "Recording is no longer paused.");
 
                 sessionDocument.ReplaceFrozenDocument(editedDocument);
+                targetedCorrectionService.Reset();
                 string document = GetCorrectedDocumentLocked();
                 if (Caption != null)
                     Caption.FullTranscriptionText = document;
@@ -322,24 +325,116 @@ namespace LiveCaptionsTranscriber
             }
         }
 
-        public static int ApplyCorrection(
+        public static int ReplaceAllWhilePaused(
             string find,
-            string replacement,
-            bool remember)
+            string replacement)
         {
+            if (CurrentRecordingState != RecordingState.Paused)
+                throw new InvalidOperationException(
+                    "Replace All is available only while recording is paused.");
+
             lock (transcriptLock)
             {
+                if (CurrentRecordingState != RecordingState.Paused)
+                    throw new InvalidOperationException(
+                        "Recording is no longer paused.");
+
                 string currentDocument = GetCorrectedDocumentLocked();
-                int matches = correctionService.CountMatches(currentDocument, find);
-                if (matches == 0)
+                string replacedDocument = correctionService.ReplaceAll(
+                    currentDocument,
+                    find,
+                    replacement,
+                    out int replacements);
+                if (replacements == 0)
                     return 0;
 
-                correctionService.AddRule(find, replacement, remember);
+                sessionDocument.ReplaceFrozenDocument(replacedDocument);
+                targetedCorrectionService.Reset();
                 string correctedDocument = GetCorrectedDocumentLocked();
                 if (Caption != null)
                     Caption.FullTranscriptionText = correctedDocument;
                 TranscriptFileWriter.Write(correctedDocument);
-                return matches;
+                return replacements;
+            }
+        }
+
+        public static void AddVocabularyRule(string find, string replacement)
+        {
+            if (CurrentRecordingState is not
+                (RecordingState.Recording or RecordingState.Paused))
+                throw new InvalidOperationException(
+                    "Vocabulary can be updated only during an active recording.");
+
+            lock (transcriptLock)
+            {
+                string vocabularyDocument =
+                    correctionService.Apply(sessionDocument.FullDocument);
+                correctionService.AddVocabularyRule(
+                    find,
+                    replacement,
+                    vocabularyDocument.Length);
+            }
+        }
+
+        public static void CorrectSelectedText(
+            string anchorDocument,
+            int selectionStart,
+            int selectionLength,
+            string replacement,
+            bool addToVocabulary)
+        {
+            if (CurrentRecordingState != RecordingState.Recording)
+                throw new InvalidOperationException(
+                    "Live selection correction is available only while recording.");
+
+            lock (transcriptLock)
+            {
+                if (CurrentRecordingState != RecordingState.Recording)
+                    throw new InvalidOperationException(
+                        "Recording is no longer active.");
+
+                string vocabularyDocument =
+                    correctionService.Apply(sessionDocument.FullDocument);
+                string existingTargetedDocument =
+                    targetedCorrectionService.Apply(vocabularyDocument);
+                Guid correctionId = targetedCorrectionService.AddCorrection(
+                    anchorDocument,
+                    selectionStart,
+                    selectionLength,
+                    replacement);
+                if (!targetedCorrectionService.CanApply(
+                        correctionId,
+                        existingTargetedDocument))
+                {
+                    targetedCorrectionService.Remove(correctionId);
+                    throw new InvalidOperationException(
+                        "The selected text changed before the correction was applied. " +
+                        "Select it again.");
+                }
+
+                try
+                {
+                    if (addToVocabulary)
+                    {
+                        string original = anchorDocument.Substring(
+                            selectionStart,
+                            selectionLength);
+                        correctionService.AddVocabularyRule(
+                            original,
+                            replacement,
+                            vocabularyDocument.Length);
+                    }
+                }
+                catch
+                {
+                    targetedCorrectionService.Remove(correctionId);
+                    throw;
+                }
+
+                string correctedDocument = GetCorrectedDocumentLocked();
+                if (Caption != null)
+                    Caption.FullTranscriptionText = correctedDocument;
+                TranscriptFileWriter.Write(correctedDocument);
             }
         }
 
@@ -360,7 +455,8 @@ namespace LiveCaptionsTranscriber
                 AutomationElement preparedWindow = EnsureLiveCaptions();
                 lock (transcriptLock)
                 {
-                    correctionService.ResetSession();
+                    correctionService.BeginSession();
+                    targetedCorrectionService.Reset();
                     sessionDocument.Reset();
                     pausedBaselineSnapshot = string.Empty;
                     while (pendingTextQueue.TryDequeue(out _))
@@ -531,7 +627,8 @@ namespace LiveCaptionsTranscriber
 
                 if (Caption != null)
                 {
-                    string correctedDocument = correctionService.Apply(result.Document);
+                    string correctedDocument = targetedCorrectionService.Apply(
+                        correctionService.Apply(result.Document));
                     Caption.FullTranscriptionText = correctedDocument;
                     TranscriptFileWriter.Write(correctedDocument);
                 }
@@ -540,7 +637,8 @@ namespace LiveCaptionsTranscriber
 
         private static string GetCorrectedDocumentLocked()
         {
-            return correctionService.Apply(sessionDocument.FullDocument);
+            return targetedCorrectionService.Apply(
+                correctionService.Apply(sessionDocument.FullDocument));
         }
 
         private static string CaptureFinalSnapshot()

@@ -25,10 +25,14 @@ namespace LiveCaptionsTranscriber
         private bool transcriptPointerDown;
         private bool rawLogRequested;
         private bool isSearchOpen;
+        private bool isSelectionCorrectionOpen;
         private bool replaceMode;
         private int transcriptRefreshPending;
         private int currentSearchMatch = -1;
         private string editOriginalText = string.Empty;
+        private string selectionAnchorDocument = string.Empty;
+        private int correctionSelectionStart = -1;
+        private int correctionSelectionLength;
         private readonly List<int> searchMatches = new();
         public static CaptionPage Instance => instance;
 
@@ -124,7 +128,16 @@ namespace LiveCaptionsTranscriber
 
         private void EditButton_Click(object sender, RoutedEventArgs e)
         {
-            if (isEditing || Transcriber.CurrentRecordingState != RecordingState.Paused)
+            if (isEditing)
+                return;
+
+            if (Transcriber.CurrentRecordingState == RecordingState.Recording)
+            {
+                OpenSelectionCorrection();
+                return;
+            }
+
+            if (Transcriber.CurrentRecordingState != RecordingState.Paused)
                 return;
 
             ReleaseTranscriptView();
@@ -137,6 +150,11 @@ namespace LiveCaptionsTranscriber
             FullTranscription.Focus();
             FullTranscription.CaretIndex = FullTranscription.Text.Length;
             RefreshRecordingControls();
+        }
+
+        private void SearchButton_Click(object sender, RoutedEventArgs e)
+        {
+            OpenSearch(showReplace: true);
         }
 
         private void UndoButton_Click(object sender, RoutedEventArgs e)
@@ -184,8 +202,116 @@ namespace LiveCaptionsTranscriber
             }
         }
 
+        private void OpenSelectionCorrection()
+        {
+            if (Transcriber.CurrentRecordingState != RecordingState.Recording ||
+                FullTranscription.SelectionLength <= 0)
+                return;
+
+            CloseSearch();
+            selectionAnchorDocument = FullTranscription.Text;
+            correctionSelectionStart = FullTranscription.SelectionStart;
+            correctionSelectionLength = FullTranscription.SelectionLength;
+            SelectedCorrectionText.Text = FullTranscription.SelectedText;
+            SelectionReplacementTextBox.Text = FullTranscription.SelectedText;
+            isSelectionCorrectionOpen = true;
+            SelectionCorrectionPanel.Visibility = Visibility.Visible;
+            HoldTranscriptView();
+            SelectionReplacementTextBox.Focus();
+            SelectionReplacementTextBox.SelectAll();
+        }
+
+        private void CloseSelectionCorrection(bool releaseView)
+        {
+            if (!isSelectionCorrectionOpen)
+                return;
+
+            isSelectionCorrectionOpen = false;
+            SelectionCorrectionPanel.Visibility = Visibility.Collapsed;
+            selectionAnchorDocument = string.Empty;
+            correctionSelectionStart = -1;
+            correctionSelectionLength = 0;
+            SelectedCorrectionText.Text = string.Empty;
+            SelectionReplacementTextBox.Text = string.Empty;
+            if (releaseView)
+            {
+                FullTranscription.Select(0, 0);
+                ReleaseTranscriptView();
+            }
+            RefreshRecordingControls();
+        }
+
+        private async Task ApplySelectionCorrection(bool addToVocabulary)
+        {
+            if (!isSelectionCorrectionOpen || correctionSelectionStart < 0 ||
+                correctionSelectionLength <= 0)
+                return;
+
+            try
+            {
+                string replacement = SelectionReplacementTextBox.Text;
+                await Task.Run(() => Transcriber.CorrectSelectedText(
+                    selectionAnchorDocument,
+                    correctionSelectionStart,
+                    correctionSelectionLength,
+                    replacement,
+                    addToVocabulary));
+                CloseSelectionCorrection(releaseView: true);
+                ownerWindow?.ShowSnackbar(
+                    addToVocabulary
+                        ? "Correction added to Vocabulary"
+                        : "Selection corrected",
+                    addToVocabulary
+                        ? "This occurrence was corrected; future captions will use the rule."
+                        : "Only the selected occurrence was changed.");
+            }
+            catch (Exception exception)
+            {
+                ownerWindow?.ShowSnackbar(
+                    "Unable to correct selection",
+                    exception.Message,
+                    true);
+            }
+        }
+
+        private async void ReplaceSelectionButton_Click(
+            object sender,
+            RoutedEventArgs e) =>
+            await ApplySelectionCorrection(addToVocabulary: false);
+
+        private async void ReplaceSelectionAndAddVocabularyButton_Click(
+            object sender,
+            RoutedEventArgs e) =>
+            await ApplySelectionCorrection(addToVocabulary: true);
+
+        private void CloseSelectionCorrectionButton_Click(
+            object sender,
+            RoutedEventArgs e) =>
+            CloseSelectionCorrection(releaseView: true);
+
+        private async void SelectionReplacementTextBox_KeyDown(
+            object sender,
+            KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await ApplySelectionCorrection(addToVocabulary: false);
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseSelectionCorrection(releaseView: true);
+            }
+        }
+
         private void OpenSearch(bool showReplace)
         {
+            if (isEditing ||
+                Transcriber.CurrentRecordingState != RecordingState.Paused)
+                return;
+
+            CloseSelectionCorrection(releaseView: false);
             isSearchOpen = true;
             replaceMode = showReplace;
             SearchPanel.Visibility = Visibility.Visible;
@@ -285,11 +411,25 @@ namespace LiveCaptionsTranscriber
         private void CloseSearchButton_Click(object sender, RoutedEventArgs e) =>
             CloseSearch();
 
+        private void ToggleReplaceControlsButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (!isSearchOpen)
+                return;
+
+            replaceMode = !replaceMode;
+            ReplaceControls.Visibility = replaceMode
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (replaceMode)
+                ReplaceTextBox.Focus();
+        }
+
         private async void ReplaceAllButton_Click(object sender, RoutedEventArgs e)
         {
             if (!replaceMode || isEditing ||
-                Transcriber.CurrentRecordingState is not
-                    (RecordingState.Recording or RecordingState.Paused))
+                Transcriber.CurrentRecordingState != RecordingState.Paused)
                 return;
 
             string find = SearchTextBox.Text;
@@ -298,10 +438,9 @@ namespace LiveCaptionsTranscriber
 
             try
             {
-                int replacements = await Task.Run(() => Transcriber.ApplyCorrection(
+                int replacements = await Task.Run(() => Transcriber.ReplaceAllWhilePaused(
                     find,
-                    ReplaceTextBox.Text,
-                    RememberCorrectionCheckBox.IsChecked == true));
+                    ReplaceTextBox.Text));
                 if (replacements == 0)
                 {
                     SearchResultText.Text = "0 / 0";
@@ -326,6 +465,36 @@ namespace LiveCaptionsTranscriber
             }
         }
 
+        private async void AddVocabularyButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (!replaceMode || isEditing ||
+                Transcriber.CurrentRecordingState != RecordingState.Paused)
+                return;
+
+            string find = SearchTextBox.Text;
+            if (string.IsNullOrWhiteSpace(find))
+                return;
+
+            try
+            {
+                await Task.Run(() => Transcriber.AddVocabularyRule(
+                    find,
+                    ReplaceTextBox.Text));
+                ownerWindow?.ShowSnackbar(
+                    "Added to Vocabulary",
+                    "Future captions and future sessions will use this correction.");
+            }
+            catch (Exception exception)
+            {
+                ownerWindow?.ShowSnackbar(
+                    "Unable to update Vocabulary",
+                    exception.Message,
+                    true);
+            }
+        }
+
         private void FullTranscription_SelectionChanged(
             object sender,
             RoutedEventArgs e)
@@ -333,6 +502,7 @@ namespace LiveCaptionsTranscriber
             if (!isEditing && !isApplyingTranscriptView &&
                 FullTranscription.SelectionLength > 0)
                 HoldTranscriptView();
+            RefreshRecordingControls();
         }
 
         private void FullTranscription_CopyCanExecute(
@@ -448,7 +618,12 @@ namespace LiveCaptionsTranscriber
         {
             if (isEditing || e.OriginalSource is not DependencyObject source ||
                 IsDescendantOrSelf(source, TranscriptionScrollViewer) ||
-                isSearchOpen && IsDescendantOrSelf(source, SearchPanel))
+                isSearchOpen && IsDescendantOrSelf(source, SearchPanel) ||
+                isSelectionCorrectionOpen &&
+                    IsDescendantOrSelf(source, SelectionCorrectionPanel) ||
+                Transcriber.CurrentRecordingState == RecordingState.Recording &&
+                    FullTranscription.SelectionLength > 0 &&
+                    IsDescendantOrSelf(source, EditButton))
                 return;
 
             ReleaseTranscriptView();
@@ -459,14 +634,20 @@ namespace LiveCaptionsTranscriber
             ModifierKeys modifiers = Keyboard.Modifiers;
             if (e.Key == Key.F && modifiers == ModifierKeys.Control)
             {
-                OpenSearch(showReplace: false);
-                e.Handled = true;
+                if (Transcriber.CurrentRecordingState == RecordingState.Paused)
+                {
+                    OpenSearch(showReplace: false);
+                    e.Handled = true;
+                }
                 return;
             }
             if (e.Key == Key.H && modifiers == ModifierKeys.Control)
             {
-                OpenSearch(showReplace: true);
-                e.Handled = true;
+                if (Transcriber.CurrentRecordingState == RecordingState.Paused)
+                {
+                    OpenSearch(showReplace: true);
+                    e.Handled = true;
+                }
                 return;
             }
             if (isSearchOpen && e.Key == Key.Enter)
@@ -482,6 +663,12 @@ namespace LiveCaptionsTranscriber
                 e.Handled = true;
                 return;
             }
+            if (isSelectionCorrectionOpen && e.Key == Key.Escape)
+            {
+                CloseSelectionCorrection(releaseView: true);
+                e.Handled = true;
+                return;
+            }
             if (!isEditing && e.Key == Key.Escape && transcriptViewBuffer.IsHeld)
             {
                 ReleaseTranscriptView();
@@ -491,7 +678,7 @@ namespace LiveCaptionsTranscriber
 
         private void OwnerWindow_Deactivated(object? sender, EventArgs e)
         {
-            if (!isEditing && !isSearchOpen)
+            if (!isEditing && !isSearchOpen && !isSelectionCorrectionOpen)
                 ReleaseTranscriptView();
         }
 
@@ -503,7 +690,8 @@ namespace LiveCaptionsTranscriber
 
         private void ReleaseTranscriptView()
         {
-            if (isEditing || isSearchOpen || !transcriptViewBuffer.IsHeld)
+            if (isEditing || isSearchOpen || isSelectionCorrectionOpen ||
+                !transcriptViewBuffer.IsHeld)
                 return;
 
             transcriptViewBuffer.Receive(
@@ -565,7 +753,17 @@ namespace LiveCaptionsTranscriber
             transcriptPointerDown = false;
             if (Mouse.Captured is DependencyObject captured &&
                 IsDescendantOrSelf(captured, TranscriptionScrollViewer))
+            {
+                FullTranscription.ReleaseMouseCapture();
+                TranscriptionScrollViewer.ReleaseMouseCapture();
                 Mouse.Capture(null);
+            }
+        }
+
+        public bool HasTranscriptMouseCapture()
+        {
+            return Mouse.Captured is DependencyObject captured &&
+                IsDescendantOrSelf(captured, TranscriptionScrollViewer);
         }
 
         private async void ApplyEditButton_Click(object sender, RoutedEventArgs e)
@@ -726,7 +924,16 @@ namespace LiveCaptionsTranscriber
         private void RecordingStateChanged()
         {
             Dispatcher.BeginInvoke(
-                new Action(RefreshRecordingControls),
+                new Action(() =>
+                {
+                    RecordingState state = Transcriber.CurrentRecordingState;
+                    if (isSelectionCorrectionOpen &&
+                        state != RecordingState.Recording)
+                        CloseSelectionCorrection(releaseView: true);
+                    if (isSearchOpen && state != RecordingState.Paused)
+                        CloseSearch();
+                    RefreshRecordingControls();
+                }),
                 DispatcherPriority.Normal);
         }
 
@@ -759,27 +966,19 @@ namespace LiveCaptionsTranscriber
             RawLogButton.Focusable = canToggleRawLog;
             RawLogButton.Opacity = 1;
             RawLogButton.Content = rawLogRequested ? "Raw Log: ON" : "Raw Log: OFF";
-            if (rawLogRequested)
-            {
-                RawLogButton.Background =
-                    new SolidColorBrush(Color.FromRgb(255, 193, 7));
-                RawLogButton.Foreground = Brushes.Black;
-                RawLogButton.BorderBrush =
-                    new SolidColorBrush(Color.FromRgb(138, 101, 0));
-                RawLogButton.BorderThickness = new Thickness(2);
-                RawLogButton.FontWeight = FontWeights.SemiBold;
-            }
-            else
-            {
-                RawLogButton.ClearValue(Control.BackgroundProperty);
-                RawLogButton.ClearValue(Control.ForegroundProperty);
-                RawLogButton.ClearValue(Control.BorderBrushProperty);
-                RawLogButton.BorderThickness = new Thickness(1);
-                RawLogButton.ClearValue(Control.FontWeightProperty);
-            }
+            RawLogButton.Style = (Style)FindResource(rawLogRequested
+                ? "RawLogOnButtonStyle"
+                : "RawLogOffButtonStyle");
             CopyButton.IsEnabled = !isStarting;
             ClearButton.IsEnabled = isEditing;
-            EditButton.IsEnabled = !isEditing && state == RecordingState.Paused;
+            EditButton.IsEnabled = !isEditing &&
+                (state == RecordingState.Paused ||
+                 state == RecordingState.Recording &&
+                    FullTranscription.SelectionLength > 0);
+            EditButton.ToolTip = state == RecordingState.Recording
+                ? "Correct selected text"
+                : "Edit transcript while paused";
+            SearchButton.IsEnabled = !isEditing && state == RecordingState.Paused;
             UndoButton.IsEnabled = isEditing && FullTranscription.CanUndo;
             RedoButton.IsEnabled = isEditing && FullTranscription.CanRedo;
             SaveAsButton.IsEnabled = !isEditing &&
@@ -792,7 +991,9 @@ namespace LiveCaptionsTranscriber
                 : Visibility.Collapsed;
             FullTranscription.IsReadOnly = !isEditing;
             ReplaceAllButton.IsEnabled = !isEditing &&
-                state is (RecordingState.Recording or RecordingState.Paused);
+                state == RecordingState.Paused;
+            AddVocabularyButton.IsEnabled = !isEditing &&
+                state == RecordingState.Paused;
 
             RecordingStatusText.Text = state switch
             {

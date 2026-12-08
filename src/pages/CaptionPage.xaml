@@ -24,6 +24,88 @@
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
             </Style>
+            <ControlTemplate x:Key="StableButtonTemplate" TargetType="{x:Type ui:Button}">
+                <Border
+                    x:Name="ButtonBorder"
+                    Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="4">
+                    <ContentPresenter
+                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                        RecognizesAccessKey="True" />
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.42" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+            <Style x:Key="RedActionButtonStyle" TargetType="{x:Type ui:Button}">
+                <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
+                <Setter Property="Background" Value="#E60000" />
+                <Setter Property="BorderBrush" Value="#E60000" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#FFFFFF" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="#C90000" />
+                        <Setter Property="BorderBrush" Value="#C90000" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter Property="Background" Value="#A80000" />
+                        <Setter Property="BorderBrush" Value="#A80000" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="RawLogOffButtonStyle" TargetType="{x:Type ui:Button}">
+                <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
+                <Setter Property="Background" Value="#F0F0F0" />
+                <Setter Property="BorderBrush" Value="#B8B8B8" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#202020" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="#E2E2E2" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter Property="Background" Value="#D4D4D4" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="RawLogOnButtonStyle" TargetType="{x:Type ui:Button}">
+                <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
+                <Setter Property="Background" Value="#FFC107" />
+                <Setter Property="BorderBrush" Value="#808080" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#000000" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="#E5AD00" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter Property="Background" Value="#CC9900" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="IconCommandButtonStyle" TargetType="{x:Type ui:Button}">
+                <Setter Property="Width" Value="42" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+            </Style>
         </Grid.Resources>
 
         <!-- Current Sentence -->
@@ -70,10 +152,7 @@
                         Margin="0,0,8,0"
                         Padding="15,8"
                         Click="StartButton_Click"
-                        Appearance="Primary"
-                        Background="#E60000"
-                        BorderBrush="#E60000"
-                        Foreground="#FFFFFF" />
+                        Style="{StaticResource RedActionButtonStyle}" />
                     <ui:Button
                         x:Name="PauseButton"
                         Content="Pause"
@@ -89,10 +168,7 @@
                         Margin="0,0,8,0"
                         Padding="15,8"
                         Click="ResumeButton_Click"
-                        Appearance="Primary"
-                        Background="#E60000"
-                        BorderBrush="#E60000"
-                        Foreground="#FFFFFF" />
+                        Style="{StaticResource RedActionButtonStyle}" />
                     <ui:Button
                         x:Name="StopButton"
                         Margin="0,0,8,0"
@@ -107,8 +183,7 @@
                         Content="Raw Log: OFF"
                         Padding="12,8"
                         Click="RawLogButton_Click"
-                        Appearance="Secondary"
-                        BorderThickness="1"
+                        Style="{StaticResource RawLogOffButtonStyle}"
                         ToolTip="Record raw Live Captions snapshots for this session" />
                 </StackPanel>
                 <Border
@@ -163,75 +238,174 @@
                     HorizontalAlignment="Center">
                     <ui:Button
                         x:Name="CopyButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="CopyButton_Click"
-                        Icon="{ui:SymbolIcon Copy20}"
-                        ToolTip="Copy all" />
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Copy all">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M7 7H5C3.89543 7 3 7.89543 3 9V15C3 16.1046 3.89543 17 5 17H9C10.1046 17 11 16.1046 11 15H12C12 16.6569 10.6569 18 9 18H5C3.34315 18 2 16.6569 2 15V9C2 7.34315 3.34315 6 5 6H7V7ZM15 2C16.6569 2 18 3.34315 18 5V11C18 12.6569 16.6569 14 15 14H11C9.34315 14 8 12.6569 8 11V5C8 3.34315 9.34315 2 11 2H15ZM11 3C9.89543 3 9 3.89543 9 5V11C9 12.1046 9.89543 13 11 13H15C16.1046 13 17 12.1046 17 11V5C17 3.89543 16.1046 3 15 3H11Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="ClearButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="ClearButton_Click"
-                        Icon="{ui:SymbolIcon Delete20}"
                         Appearance="Secondary"
-                        ToolTip="Clear editable text" />
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Clear editable text">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M8.5 4H11.5C11.5 3.17157 10.8284 2.5 10 2.5C9.17157 2.5 8.5 3.17157 8.5 4ZM7.5 4C7.5 2.61929 8.61929 1.5 10 1.5C11.3807 1.5 12.5 2.61929 12.5 4H17.5C17.7761 4 18 4.22386 18 4.5C18 4.77614 17.7761 5 17.5 5H16.4456L15.2521 15.3439C15.0774 16.8576 13.7957 18 12.2719 18H7.72813C6.20431 18 4.92256 16.8576 4.7479 15.3439L3.55437 5H2.5C2.22386 5 2 4.77614 2 4.5C2 4.22386 2.22386 4 2.5 4H7.5ZM5.74131 15.2292C5.85775 16.2384 6.71225 17 7.72813 17H12.2719C13.2878 17 14.1422 16.2384 14.2587 15.2292L15.439 5H4.56101L5.74131 15.2292ZM8.5 7.5C8.77614 7.5 9 7.72386 9 8V14C9 14.2761 8.77614 14.5 8.5 14.5C8.22386 14.5 8 14.2761 8 14V8C8 7.72386 8.22386 7.5 8.5 7.5ZM12 8C12 7.72386 11.7761 7.5 11.5 7.5C11.2239 7.5 11 7.72386 11 8V14C11 14.2761 11.2239 14.5 11.5 14.5C11.7761 14.5 12 14.2761 12 14V8Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="EditButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="EditButton_Click"
-                        Icon="{ui:SymbolIcon Edit20}"
-                        ToolTip="Edit transcript while paused" />
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Edit transcript while paused">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M17.1813 2.92689C16.029 1.71505 14.1046 1.69077 12.9222 2.87317L3.54735 12.2475C3.21952 12.5754 2.99198 12.9899 2.89142 13.4424L2.0138 17.3923C1.97672 17.5592 2.02748 17.7335 2.14838 17.8544C2.26928 17.9753 2.44356 18.026 2.61044 17.9889L6.53683 17.1157C7.00426 17.0118 7.43237 16.7767 7.77096 16.4381L17.129 7.08003C18.27 5.939 18.2932 4.09631 17.1813 2.92689ZM13.6293 3.58029C14.4142 2.79538 15.6917 2.8115 16.4566 3.61596C17.1947 4.39225 17.1793 5.61548 16.4218 6.37293L15.7506 7.04418L12.958 4.25155L13.6293 3.58029ZM12.2508 4.95864L15.0435 7.7513L7.06385 15.731C6.8597 15.9352 6.60158 16.0769 6.31975 16.1396L3.16044 16.8421L3.86762 13.6593C3.92692 13.3924 4.0611 13.148 4.25444 12.9547L12.2508 4.95864Z" />
+                    </ui:Button>
+                    <ui:Button
+                        x:Name="SearchButton"
+                        Margin="0,0,6,0"
+                        Click="SearchButton_Click"
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Find and replace while paused">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M13.7291 14.4362C12.5924 15.411 11.115 16 9.5 16C5.91015 16 3 13.0899 3 9.5C3 5.91015 5.91015 3 9.5 3C13.0899 3 16 5.91015 16 9.5C16 11.115 15.411 12.5924 14.4361 13.7292L17.8535 17.1465C18.0487 17.3417 18.0487 17.6583 17.8535 17.8536C17.6799 18.0271 17.4105 18.0464 17.2156 17.9114L17.1464 17.8536L13.7291 14.4362ZM13.0196 13.7266C13.276 13.5128 13.5127 13.2761 13.7265 13.0197C14.5216 12.0659 15 10.8388 15 9.5C15 6.46243 12.5376 4 9.5 4C6.46243 4 4 6.46243 4 9.5C4 12.5376 6.46243 15 9.5 15C10.8388 15 12.0658 14.5217 13.0196 13.7266Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="UndoButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="UndoButton_Click"
-                        Icon="{ui:SymbolIcon ArrowUndo20}"
-                        ToolTip="Undo last edit" />
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Undo last edit">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M5 2.5C5 2.22386 4.77614 2 4.5 2C4.22386 2 4 2.22386 4 2.5V7.4C4 7.73137 4.26863 8 4.6 8H9.5C9.77614 8 10 7.77614 10 7.5C10 7.22386 9.77614 7 9.5 7H5.90603L9.37872 3.98124C11.046 2.53191 13.5725 2.70858 15.0218 4.37584C16.4711 6.0431 16.2945 8.56959 14.6272 10.0189L6.45529 17.1226C6.24688 17.3038 6.2248 17.6196 6.40596 17.828C6.58713 18.0364 6.90294 18.0585 7.11135 17.8774L15.2833 10.7736C17.3673 8.96197 17.5882 5.80385 15.7765 3.71978C13.9648 1.63571 10.8067 1.41487 8.72266 3.22653L5 6.46259V2.5Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="RedoButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="RedoButton_Click"
-                        Icon="{ui:SymbolIcon ArrowRedo20}"
-                        ToolTip="Redo last undone edit" />
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Redo last undone edit">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M15.003 2.5C15.003 2.22386 15.2269 2 15.503 2C15.7792 2 16.003 2.22386 16.003 2.5V7.4C16.003 7.73137 15.7344 8 15.403 8H10.503C10.2269 8 10.003 7.77614 10.003 7.5C10.003 7.22386 10.2269 7 10.503 7H14.097L10.6243 3.98124C8.95706 2.53191 6.43056 2.70858 4.98124 4.37584C3.53191 6.0431 3.70858 8.56959 5.37584 10.0189L13.5477 17.1226C13.7562 17.3038 13.7782 17.6196 13.5971 17.828C13.4159 18.0364 13.1001 18.0585 12.8917 17.8774L4.71978 10.7736C2.63571 8.96197 2.41487 5.80385 4.22653 3.71978C6.03818 1.63571 9.1963 1.41487 11.2804 3.22653L15.003 6.46259V2.5Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="SaveAsButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="SaveAsButton_Click"
-                        Icon="{ui:SymbolIcon Save20}"
-                        ToolTip="Save As and stop" />
+                        Style="{StaticResource IconCommandButtonStyle}"
+                        ToolTip="Save As and stop">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M3 5C3 3.89543 3.89543 3 5 3H13.3787C13.9091 3 14.4178 3.21071 14.7929 3.58579L16.4142 5.20711C16.7893 5.58218 17 6.09089 17 6.62132V15C17 16.1046 16.1046 17 15 17H5C3.89543 17 3 16.1046 3 15V5ZM5 4C4.44772 4 4 4.44772 4 5V15C4 15.5523 4.44772 16 5 16L5 11.5C5 10.6716 5.67157 10 6.5 10H13.5C14.3284 10 15 10.6716 15 11.5V16C15.5523 16 16 15.5523 16 15V6.62132C16 6.3561 15.8946 6.10175 15.7071 5.91421L14.0858 4.29289C13.8983 4.10536 13.6439 4 13.3787 4L13 4V6.5C13 7.32843 12.3284 8 11.5 8L7.5 8C6.67157 8 6 7.32843 6 6.5L6 4H5ZM7 4L7 6.5C7 6.77614 7.22386 7 7.5 7L11.5 7C11.7761 7 12 6.77614 12 6.5V4L7 4ZM14 16V11.5C14 11.2239 13.7761 11 13.5 11H6.5C6.22386 11 6 11.2239 6 11.5V16H14Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="ApplyEditButton"
-                        Width="42"
-                        Height="36"
                         Margin="0,0,6,0"
                         Click="ApplyEditButton_Click"
-                        Icon="{ui:SymbolIcon Checkmark20}"
+                        Style="{StaticResource IconCommandButtonStyle}"
                         ToolTip="Apply transcript edits"
-                        Visibility="Collapsed" />
+                        Visibility="Collapsed">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M3.37371 10.1678C3.19025 9.96143 2.87421 9.94284 2.66782 10.1263C2.46143 10.3098 2.44284 10.6258 2.6263 10.8322L6.6263 15.3322C6.81743 15.5472 7.15013 15.557 7.35356 15.3536L17.8536 4.85355C18.0488 4.65829 18.0488 4.34171 17.8536 4.14645C17.6583 3.95118 17.3417 3.95118 17.1465 4.14645L7.02141 14.2715L3.37371 10.1678Z" />
+                    </ui:Button>
                     <ui:Button
                         x:Name="CancelEditButton"
-                        Width="42"
-                        Height="36"
                         Click="CancelEditButton_Click"
-                        Icon="{ui:SymbolIcon Dismiss20}"
+                        Style="{StaticResource IconCommandButtonStyle}"
                         ToolTip="Cancel transcript edits"
-                        Visibility="Collapsed" />
+                        Visibility="Collapsed">
+                        <Path Width="20" Height="20" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                              Data="M4.08859 4.21569L4.14645 4.14645C4.32001 3.97288 4.58944 3.9536 4.78431 4.08859L4.85355 4.14645L10 9.293L15.1464 4.14645C15.32 3.97288 15.5894 3.9536 15.7843 4.08859L15.8536 4.14645C16.0271 4.32001 16.0464 4.58944 15.9114 4.78431L15.8536 4.85355L10.707 10L15.8536 15.1464C16.0271 15.32 16.0464 15.5894 15.9114 15.7843L15.8536 15.8536C15.68 16.0271 15.4106 16.0464 15.2157 15.9114L15.1464 15.8536L10 10.707L4.85355 15.8536C4.67999 16.0271 4.41056 16.0464 4.21569 15.9114L4.14645 15.8536C3.97288 15.68 3.9536 15.4106 4.08859 15.2157L4.14645 15.1464L9.293 10L4.14645 4.85355C3.97288 4.67999 3.9536 4.41056 4.08859 4.21569L4.14645 4.14645L4.08859 4.21569Z" />
+                    </ui:Button>
                 </StackPanel>
             </StackPanel>
         </ui:Card>
 
-        <!-- Find and Replace -->
+        <!-- Live selection correction -->
+        <ui:Card
+            x:Name="SelectionCorrectionPanel"
+            Grid.Row="2"
+            Margin="0,5,0,0"
+            Padding="8"
+            Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    Text="Selected" />
+                <TextBlock
+                    x:Name="SelectedCorrectionText"
+                    Grid.Row="0"
+                    Grid.Column="1"
+                    Grid.ColumnSpan="4"
+                    VerticalAlignment="Center"
+                    FontWeight="SemiBold"
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    Grid.Row="1"
+                    Grid.Column="0"
+                    Margin="0,7,8,0"
+                    VerticalAlignment="Center"
+                    Text="Replace with" />
+                <TextBox
+                    x:Name="SelectionReplacementTextBox"
+                    Grid.Row="1"
+                    Grid.Column="1"
+                    Margin="0,7,8,0"
+                    Padding="6,3"
+                    KeyDown="SelectionReplacementTextBox_KeyDown" />
+                <ui:Button
+                    Grid.Row="1"
+                    Grid.Column="2"
+                    Margin="0,7,4,0"
+                    Padding="10,4"
+                    Content="Replace"
+                    Click="ReplaceSelectionButton_Click"
+                    ToolTip="Correct only the selected occurrence" />
+                <ui:Button
+                    Grid.Row="1"
+                    Grid.Column="3"
+                    Margin="0,7,4,0"
+                    Padding="10,4"
+                    Content="Add to Vocabulary"
+                    Click="ReplaceSelectionAndAddVocabularyButton_Click"
+                    ToolTip="Correct this occurrence and apply the rule to future captions" />
+                <ui:Button
+                    Grid.Row="1"
+                    Grid.Column="4"
+                    Margin="0,7,0,0"
+                    Padding="9,4"
+                    Content="Close"
+                    Click="CloseSelectionCorrectionButton_Click"
+                    ToolTip="Cancel correction (Esc)" />
+            </Grid>
+        </ui:Card>
+
+        <!-- Find and Replace while paused -->
         <ui:Card
             x:Name="SearchPanel"
             Grid.Row="2"
@@ -246,6 +420,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -278,21 +453,31 @@
                     Grid.Row="0"
                     Grid.Column="3"
                     Margin="0,0,4,0"
-                    Padding="9,4"
-                    Content="Previous"
+                    Width="34"
+                    Padding="6,4"
+                    Content="←"
                     Click="PreviousMatchButton_Click"
                     ToolTip="Previous match (Shift+Enter)" />
                 <ui:Button
                     Grid.Row="0"
                     Grid.Column="4"
                     Margin="0,0,4,0"
-                    Padding="9,4"
-                    Content="Next"
+                    Width="34"
+                    Padding="6,4"
+                    Content="→"
                     Click="NextMatchButton_Click"
                     ToolTip="Next match (Enter)" />
                 <ui:Button
                     Grid.Row="0"
                     Grid.Column="5"
+                    Margin="0,0,4,0"
+                    Padding="9,4"
+                    Content="Replace"
+                    Click="ToggleReplaceControlsButton_Click"
+                    ToolTip="Show replacement controls" />
+                <ui:Button
+                    Grid.Row="0"
+                    Grid.Column="6"
                     Padding="9,4"
                     Content="Close"
                     Click="CloseSearchButton_Click"
@@ -300,7 +485,7 @@
                 <StackPanel
                     x:Name="ReplaceControls"
                     Grid.Row="1"
-                    Grid.ColumnSpan="6"
+                    Grid.ColumnSpan="7"
                     Margin="0,7,0,0"
                     Orientation="Horizontal"
                     Visibility="Collapsed">
@@ -313,17 +498,19 @@
                         Width="220"
                         Margin="0,0,10,0"
                         Padding="6,3" />
-                    <CheckBox
-                        x:Name="RememberCorrectionCheckBox"
-                        Margin="0,0,10,0"
-                        VerticalAlignment="Center"
-                        Content="Remember correction" />
                     <ui:Button
                         x:Name="ReplaceAllButton"
+                        Margin="0,0,6,0"
                         Padding="10,4"
                         Content="Replace All"
                         Click="ReplaceAllButton_Click"
-                        ToolTip="Replace existing matches and apply the rule to new captions" />
+                        ToolTip="Replace all matches in the paused transcript" />
+                    <ui:Button
+                        x:Name="AddVocabularyButton"
+                        Padding="10,4"
+                        Content="Add to Vocabulary"
+                        Click="AddVocabularyButton_Click"
+                        ToolTip="Apply this correction to future captions and future sessions" />
                 </StackPanel>
             </Grid>
         </ui:Card>
@@ -359,9 +546,12 @@
                     TextBlock.LineHeight="22"
                     Padding="0,0,15,0"
                     IsReadOnly="True"
+                    IsInactiveSelectionHighlightEnabled="True"
                     IsUndoEnabled="True"
                     UndoLimit="100"
                     TextWrapping="Wrap"
+                    SelectionBrush="#6AAFE6"
+                    SelectionTextBrush="#000000"
                     SelectionChanged="FullTranscription_SelectionChanged"
                     TextChanged="FullTranscription_TextChanged"
                     PreviewKeyDown="FullTranscription_PreviewKeyDown"

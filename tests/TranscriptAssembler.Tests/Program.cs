@@ -375,6 +375,55 @@ static void CorrectionRulesHandlePhrasesAcronymsAndPossessives()
         nameof(CorrectionRulesHandlePhrasesAcronymsAndPossessives));
 }
 
+static void TargetedCorrectionChangesOnlySelectedOccurrence()
+{
+    const string original = "abcd first. Keep this abcd. Final abcd.";
+    int selected = original.IndexOf("abcd", original.IndexOf("abcd") + 1);
+    var corrections = new TargetedTranscriptCorrectionService();
+    Guid correctionId = corrections.AddCorrection(
+        original,
+        selected,
+        "abcd".Length,
+        "acd");
+
+    AssertTrue(
+        corrections.CanApply(correctionId, original),
+        nameof(TargetedCorrectionChangesOnlySelectedOccurrence) + " can apply");
+    AssertEqual(
+        "abcd first. Keep this acd. Final abcd.",
+        corrections.Apply(original),
+        nameof(TargetedCorrectionChangesOnlySelectedOccurrence));
+}
+
+static void TargetedCorrectionSurvivesAppendedLiveText()
+{
+    const string anchor = "Question. Jensen Wong answered.";
+    int selected = anchor.IndexOf("Jensen Wong", StringComparison.Ordinal);
+    var corrections = new TargetedTranscriptCorrectionService();
+    corrections.AddCorrection(
+        anchor,
+        selected,
+        "Jensen Wong".Length,
+        "Jensen Huang");
+
+    AssertEqual(
+        "Question. Jensen Huang answered. More live text arrived.",
+        corrections.Apply(anchor + " More live text arrived."),
+        nameof(TargetedCorrectionSurvivesAppendedLiveText));
+}
+
+static void VocabularyRuleCanStartAfterExistingText()
+{
+    var corrections = new TranscriptCorrectionService();
+    const string existing = "abcd already captured. ";
+    corrections.AddVocabularyRule("abcd", "acd", existing.Length);
+
+    AssertEqual(
+        "abcd already captured. acd arrived later.",
+        corrections.Apply(existing + "abcd arrived later."),
+        nameof(VocabularyRuleCanStartAfterExistingText));
+}
+
 TemporaryPeriodsAreReplaced();
 RollingWindowKeepsDroppedHistory();
 RepeatedLeadingWordDoesNotDropRolledSentence();
@@ -395,5 +444,8 @@ EditedFrozenTextSurvivesResume();
 EarlierBlocksRemainEditableAfterSeveralResumes();
 HeldTranscriptViewDefersUpdatesUntilRelease();
 CorrectionRulesHandlePhrasesAcronymsAndPossessives();
+TargetedCorrectionChangesOnlySelectedOccurrence();
+TargetedCorrectionSurvivesAppendedLiveText();
+VocabularyRuleCanStartAfterExistingText();
 
 Console.WriteLine("All TranscriptAssembler tests passed.");

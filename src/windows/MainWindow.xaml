@@ -14,6 +14,7 @@
     Background="Transparent"
     ExtendsContentIntoTitleBar="True"
     LocationChanged="MainWindow_LocationChanged"
+    PreviewMouseMove="MainWindow_PreviewMouseMove"
     ResizeMode="CanResizeWithGrip"
     SizeChanged="MainWindow_SizeChanged"
     Topmost="True"
