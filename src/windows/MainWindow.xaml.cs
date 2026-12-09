@@ -80,11 +80,17 @@ namespace LiveCaptionsTranscriber
                 CaptionPage.Instance?.HasTranscriptMouseCapture() != true)
                 return;
 
-            Point position = e.GetPosition(this);
-            if (position.Y < 0 || position.Y > MainTitleBar.ActualHeight)
+            if (CaptionPage.Instance.IsPointerInsideTranscript())
                 return;
 
+            Point position = e.GetPosition(this);
             CaptionPage.Instance.PrepareForWindowDrag();
+            if (position.Y < 0 || position.Y > MainTitleBar.ActualHeight)
+            {
+                e.Handled = true;
+                return;
+            }
+
             Mouse.OverrideCursor = Cursors.Arrow;
             try
             {

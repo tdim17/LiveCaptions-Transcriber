@@ -435,12 +435,13 @@ namespace LiveCaptionsTranscriber
             string find = SearchTextBox.Text;
             if (string.IsNullOrWhiteSpace(find))
                 return;
+            string replacement = ReplaceTextBox.Text;
 
             try
             {
                 int replacements = await Task.Run(() => Transcriber.ReplaceAllWhilePaused(
                     find,
-                    ReplaceTextBox.Text));
+                    replacement));
                 if (replacements == 0)
                 {
                     SearchResultText.Text = "0 / 0";
@@ -476,12 +477,13 @@ namespace LiveCaptionsTranscriber
             string find = SearchTextBox.Text;
             if (string.IsNullOrWhiteSpace(find))
                 return;
+            string replacement = ReplaceTextBox.Text;
 
             try
             {
                 await Task.Run(() => Transcriber.AddVocabularyRule(
                     find,
-                    ReplaceTextBox.Text));
+                    replacement));
                 ownerWindow?.ShowSnackbar(
                     "Added to Vocabulary",
                     "Future captions and future sessions will use this correction.");
@@ -580,6 +582,8 @@ namespace LiveCaptionsTranscriber
                 return;
 
             transcriptPointerDown = false;
+            FullTranscription.ReleaseMouseCapture();
+            TranscriptionScrollViewer.ReleaseMouseCapture();
             Mouse.Capture(null);
             e.Handled = true;
         }
@@ -606,7 +610,8 @@ namespace LiveCaptionsTranscriber
             object sender,
             KeyboardFocusChangedEventArgs e)
         {
-            if (isEditing ||
+            if (isEditing || transcriptPointerDown ||
+                FullTranscription.SelectionLength > 0 ||
                 e.NewFocus is DependencyObject nextFocus &&
                 IsDescendantOrSelf(nextFocus, TranscriptionScrollViewer))
                 return;
@@ -751,19 +756,25 @@ namespace LiveCaptionsTranscriber
         public void PrepareForWindowDrag()
         {
             transcriptPointerDown = false;
+            FullTranscription.ReleaseMouseCapture();
+            TranscriptionScrollViewer.ReleaseMouseCapture();
             if (Mouse.Captured is DependencyObject captured &&
                 IsDescendantOrSelf(captured, TranscriptionScrollViewer))
-            {
-                FullTranscription.ReleaseMouseCapture();
-                TranscriptionScrollViewer.ReleaseMouseCapture();
                 Mouse.Capture(null);
-            }
         }
 
         public bool HasTranscriptMouseCapture()
         {
             return Mouse.Captured is DependencyObject captured &&
                 IsDescendantOrSelf(captured, TranscriptionScrollViewer);
+        }
+
+        public bool IsPointerInsideTranscript()
+        {
+            Point position = Mouse.GetPosition(TranscriptionScrollViewer);
+            return position.X >= 0 && position.Y >= 0 &&
+                position.X <= TranscriptionScrollViewer.ActualWidth &&
+                position.Y <= TranscriptionScrollViewer.ActualHeight;
         }
 
         private async void ApplyEditButton_Click(object sender, RoutedEventArgs e)
