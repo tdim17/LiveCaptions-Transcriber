@@ -966,9 +966,11 @@ namespace LiveCaptionsTranscriber
             RawLogButton.Focusable = canToggleRawLog;
             RawLogButton.Opacity = 1;
             RawLogButton.Content = rawLogRequested ? "Raw Log: ON" : "Raw Log: OFF";
-            RawLogButton.Style = (Style)FindResource(rawLogRequested
+            string rawLogStyleKey = rawLogRequested
                 ? "RawLogOnButtonStyle"
-                : "RawLogOffButtonStyle");
+                : "RawLogOffButtonStyle";
+            if (RawLogButton.TryFindResource(rawLogStyleKey) is Style rawLogStyle)
+                RawLogButton.Style = rawLogStyle;
             CopyButton.IsEnabled = !isStarting;
             ClearButton.IsEnabled = isEditing;
             EditButton.IsEnabled = !isEditing &&
