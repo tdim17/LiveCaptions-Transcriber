@@ -52,21 +52,21 @@ namespace LiveCaptionsTranscriber.utils
             {
                 if (!sessionActive || filePath == null)
                     return;
-                if (string.Equals(text, lastWrittenText, StringComparison.Ordinal))
-                    return;
+                WriteCore(text, throwOnFailure: false);
+            }
+        }
 
-                try
-                {
-                    Directory.CreateDirectory(AppPaths.TranscriptsDirectory);
-                    string temporaryPath = filePath + ".tmp";
-                    File.WriteAllText(temporaryPath, text, new UTF8Encoding(false));
-                    File.Move(temporaryPath, filePath, true);
-                    lastWrittenText = text;
-                }
-                catch (Exception exception)
-                {
-                    Console.WriteLine($"[ERROR] Saving transcript failed: {exception.Message}");
-                }
+        public static void WriteCompleted(string text)
+        {
+            lock (SyncRoot)
+            {
+                if (sessionActive)
+                    throw new InvalidOperationException(
+                        "The transcript is still being recorded.");
+                if (filePath == null || !File.Exists(filePath))
+                    throw new InvalidOperationException(
+                        "No completed transcript file exists.");
+                WriteCore(text, throwOnFailure: true);
             }
         }
 
@@ -121,6 +121,28 @@ namespace LiveCaptionsTranscriber.utils
 
                 filePath = destination;
                 return destination;
+            }
+        }
+
+        private static void WriteCore(string text, bool throwOnFailure)
+        {
+            if (filePath == null ||
+                string.Equals(text, lastWrittenText, StringComparison.Ordinal))
+                return;
+
+            try
+            {
+                Directory.CreateDirectory(AppPaths.TranscriptsDirectory);
+                string temporaryPath = filePath + ".tmp";
+                File.WriteAllText(temporaryPath, text, new UTF8Encoding(false));
+                File.Move(temporaryPath, filePath, true);
+                lastWrittenText = text;
+            }
+            catch (Exception exception)
+            {
+                Console.WriteLine($"[ERROR] Saving transcript failed: {exception.Message}");
+                if (throwOnFailure)
+                    throw;
             }
         }
     }

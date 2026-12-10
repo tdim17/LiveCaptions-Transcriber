@@ -137,7 +137,8 @@ namespace LiveCaptionsTranscriber
                 return;
             }
 
-            if (Transcriber.CurrentRecordingState != RecordingState.Paused)
+            if (Transcriber.CurrentRecordingState is not
+                (RecordingState.Paused or RecordingState.Stopped))
                 return;
 
             ReleaseTranscriptView();
@@ -308,7 +309,8 @@ namespace LiveCaptionsTranscriber
         private void OpenSearch(bool showReplace)
         {
             if (isEditing ||
-                Transcriber.CurrentRecordingState != RecordingState.Paused)
+                Transcriber.CurrentRecordingState is not
+                    (RecordingState.Paused or RecordingState.Stopped))
                 return;
 
             CloseSelectionCorrection(releaseView: false);
@@ -429,7 +431,8 @@ namespace LiveCaptionsTranscriber
         private async void ReplaceAllButton_Click(object sender, RoutedEventArgs e)
         {
             if (!replaceMode || isEditing ||
-                Transcriber.CurrentRecordingState != RecordingState.Paused)
+                Transcriber.CurrentRecordingState is not
+                    (RecordingState.Paused or RecordingState.Stopped))
                 return;
 
             string find = SearchTextBox.Text;
@@ -471,7 +474,8 @@ namespace LiveCaptionsTranscriber
             RoutedEventArgs e)
         {
             if (!replaceMode || isEditing ||
-                Transcriber.CurrentRecordingState != RecordingState.Paused)
+                Transcriber.CurrentRecordingState is not
+                    (RecordingState.Paused or RecordingState.Stopped))
                 return;
 
             string find = SearchTextBox.Text;
@@ -639,7 +643,8 @@ namespace LiveCaptionsTranscriber
             ModifierKeys modifiers = Keyboard.Modifiers;
             if (e.Key == Key.F && modifiers == ModifierKeys.Control)
             {
-                if (Transcriber.CurrentRecordingState == RecordingState.Paused)
+                if (Transcriber.CurrentRecordingState is
+                    RecordingState.Paused or RecordingState.Stopped)
                 {
                     OpenSearch(showReplace: false);
                     e.Handled = true;
@@ -648,7 +653,8 @@ namespace LiveCaptionsTranscriber
             }
             if (e.Key == Key.H && modifiers == ModifierKeys.Control)
             {
-                if (Transcriber.CurrentRecordingState == RecordingState.Paused)
+                if (Transcriber.CurrentRecordingState is
+                    RecordingState.Paused or RecordingState.Stopped)
                 {
                     OpenSearch(showReplace: true);
                     e.Handled = true;
@@ -941,7 +947,8 @@ namespace LiveCaptionsTranscriber
                     if (isSelectionCorrectionOpen &&
                         state != RecordingState.Recording)
                         CloseSelectionCorrection(releaseView: true);
-                    if (isSearchOpen && state != RecordingState.Paused)
+                    if (isSearchOpen && state is not
+                        (RecordingState.Paused or RecordingState.Stopped))
                         CloseSearch();
                     RefreshRecordingControls();
                 }),
@@ -985,13 +992,14 @@ namespace LiveCaptionsTranscriber
             CopyButton.IsEnabled = !isStarting;
             ClearButton.IsEnabled = isEditing;
             EditButton.IsEnabled = !isEditing &&
-                (state == RecordingState.Paused ||
+                (state is RecordingState.Paused or RecordingState.Stopped ||
                  state == RecordingState.Recording &&
                     FullTranscription.SelectionLength > 0);
             EditButton.ToolTip = state == RecordingState.Recording
                 ? "Correct selected text"
-                : "Edit transcript while paused";
-            SearchButton.IsEnabled = !isEditing && state == RecordingState.Paused;
+                : "Edit saved transcript";
+            SearchButton.IsEnabled = !isEditing &&
+                state is RecordingState.Paused or RecordingState.Stopped;
             UndoButton.IsEnabled = isEditing && FullTranscription.CanUndo;
             RedoButton.IsEnabled = isEditing && FullTranscription.CanRedo;
             SaveAsButton.IsEnabled = !isEditing &&
@@ -1004,9 +1012,9 @@ namespace LiveCaptionsTranscriber
                 : Visibility.Collapsed;
             FullTranscription.IsReadOnly = !isEditing;
             ReplaceAllButton.IsEnabled = !isEditing &&
-                state == RecordingState.Paused;
+                state is RecordingState.Paused or RecordingState.Stopped;
             AddVocabularyButton.IsEnabled = !isEditing &&
-                state == RecordingState.Paused;
+                state is RecordingState.Paused or RecordingState.Stopped;
 
             RecordingStatusText.Text = state switch
             {
@@ -1014,7 +1022,7 @@ namespace LiveCaptionsTranscriber
                 RecordingState.Starting => "STARTING",
                 RecordingState.Recording => "●  RECORDING",
                 RecordingState.Paused => "PAUSED",
-                RecordingState.Stopped => "RECORDED",
+                RecordingState.Stopped => "RECORDED — FILE SAVED",
                 _ => state.ToString()
             };
             RecordingStatusBanner.ToolTip = state == RecordingState.Paused

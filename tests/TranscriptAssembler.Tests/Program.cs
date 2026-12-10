@@ -325,6 +325,36 @@ static void StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText()
         nameof(StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText) + " excluded text");
 }
 
+static void FinishedBoundaryRemainsAfterPostStopEditing()
+{
+    var document = new TranscriptSessionDocument();
+    const string started = "========== STARTED 2026-12-10 10:30:00 ==========";
+    const string finished =
+        "========== RECORDING FINISHED 2026-12-10 11:15:42 — FILE SAVED ==========";
+
+    document.StartWithBoundary(started, string.Empty);
+    document.ApplySnapshot("Captured text before stopping.");
+    document.FreezeActiveSegment();
+    document.FinishWithBoundary(finished);
+
+    AssertTrue(
+        document.FullDocument.EndsWith(finished, StringComparison.Ordinal),
+        nameof(FinishedBoundaryRemainsAfterPostStopEditing) + " marker");
+
+    document.ReplaceFrozenDocument(
+        document.FullDocument.Replace(
+            "Captured text",
+            "Corrected text",
+            StringComparison.Ordinal));
+
+    AssertTrue(
+        document.FullDocument.Contains("Corrected text before stopping.", StringComparison.Ordinal),
+        nameof(FinishedBoundaryRemainsAfterPostStopEditing) + " correction");
+    AssertTrue(
+        document.FullDocument.EndsWith(finished, StringComparison.Ordinal),
+        nameof(FinishedBoundaryRemainsAfterPostStopEditing) + " marker preserved");
+}
+
 static void ResumeWorksWithShortExcludedBaseline()
 {
     var assembler = new TranscriptAssembler();
@@ -464,6 +494,7 @@ DoesNotSplitCommonAbbreviations();
 ResumeMarkerIsAnIndependentFormattingBoundary();
 ResumeDiscardsExcludedIntervalAndCapturesOnlyNewText();
 StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText();
+FinishedBoundaryRemainsAfterPostStopEditing();
 ResumeWorksWithShortExcludedBaseline();
 ResumePreservesVeryShortWantedPhrases();
 EditedFrozenTextSurvivesResume();

@@ -47,6 +47,15 @@ namespace LiveCaptionsTranscriber.utils
             activeAssembler.PrimeIgnoredWindow(ignoredSnapshot);
         }
 
+        public void FinishWithBoundary(string marker)
+        {
+            if (!string.IsNullOrWhiteSpace(activeAssembler.FullText))
+                throw new InvalidOperationException(
+                    "The active transcript must be frozen before finishing.");
+
+            frozenDocument = JoinBlocks(frozenDocument, marker);
+        }
+
         public void ReplaceFrozenDocument(string editedDocument)
         {
             if (!string.IsNullOrWhiteSpace(activeAssembler.FullText))

@@ -306,22 +306,24 @@ namespace LiveCaptionsTranscriber
 
         public static void ApplyEditedTranscript(string editedDocument)
         {
-            if (CurrentRecordingState != RecordingState.Paused)
+            if (CurrentRecordingState is not
+                (RecordingState.Paused or RecordingState.Stopped))
                 throw new InvalidOperationException(
-                    "The transcript can only be edited while recording is paused.");
+                    "The transcript can only be edited while paused or after it is stopped.");
 
             lock (transcriptLock)
             {
-                if (CurrentRecordingState != RecordingState.Paused)
+                RecordingState state = CurrentRecordingState;
+                if (state is not (RecordingState.Paused or RecordingState.Stopped))
                     throw new InvalidOperationException(
-                        "Recording is no longer paused.");
+                        "The transcript is no longer editable.");
 
                 sessionDocument.ReplaceFrozenDocument(editedDocument);
                 targetedCorrectionService.Reset();
                 string document = GetCorrectedDocumentLocked();
                 if (Caption != null)
                     Caption.FullTranscriptionText = document;
-                TranscriptFileWriter.Write(document);
+                WriteEditableDocument(document, state);
             }
         }
 
@@ -329,15 +331,17 @@ namespace LiveCaptionsTranscriber
             string find,
             string replacement)
         {
-            if (CurrentRecordingState != RecordingState.Paused)
+            if (CurrentRecordingState is not
+                (RecordingState.Paused or RecordingState.Stopped))
                 throw new InvalidOperationException(
-                    "Replace All is available only while recording is paused.");
+                    "Replace All is available while paused or after recording is stopped.");
 
             lock (transcriptLock)
             {
-                if (CurrentRecordingState != RecordingState.Paused)
+                RecordingState state = CurrentRecordingState;
+                if (state is not (RecordingState.Paused or RecordingState.Stopped))
                     throw new InvalidOperationException(
-                        "Recording is no longer paused.");
+                        "The transcript is no longer editable.");
 
                 string currentDocument = GetCorrectedDocumentLocked();
                 string replacedDocument = correctionService.ReplaceAll(
@@ -353,7 +357,7 @@ namespace LiveCaptionsTranscriber
                 string correctedDocument = GetCorrectedDocumentLocked();
                 if (Caption != null)
                     Caption.FullTranscriptionText = correctedDocument;
-                TranscriptFileWriter.Write(correctedDocument);
+                WriteEditableDocument(correctedDocument, state);
                 return replacements;
             }
         }
@@ -361,9 +365,9 @@ namespace LiveCaptionsTranscriber
         public static void AddVocabularyRule(string find, string replacement)
         {
             if (CurrentRecordingState is not
-                (RecordingState.Recording or RecordingState.Paused))
+                (RecordingState.Recording or RecordingState.Paused or RecordingState.Stopped))
                 throw new InvalidOperationException(
-                    "Vocabulary can be updated only during an active recording.");
+                    "Vocabulary can be updated while recording or while reviewing a transcript.");
 
             lock (transcriptLock)
             {
@@ -572,6 +576,8 @@ namespace LiveCaptionsTranscriber
                 FreezeCurrentSegment();
             }
 
+            AppendFinishedBoundary();
+
             TranscriptFileWriter.EndSession();
             RawCaptionRecorder.StopSession();
             RecordingStateChanged?.Invoke();
@@ -620,11 +626,14 @@ namespace LiveCaptionsTranscriber
                 return;
 
             Volatile.Write(ref stopping, 1);
-            if (CurrentRecordingState == RecordingState.Recording)
+            RecordingState shutdownState = CurrentRecordingState;
+            if (shutdownState == RecordingState.Recording)
             {
                 CaptureFinalSnapshot();
                 FreezeCurrentSegment();
             }
+            if (shutdownState is RecordingState.Recording or RecordingState.Paused)
+                AppendFinishedBoundary();
             TranscriptFileWriter.EndSession();
             RawCaptionRecorder.StopSession();
 
@@ -657,6 +666,30 @@ namespace LiveCaptionsTranscriber
         {
             return targetedCorrectionService.Apply(
                 correctionService.Apply(sessionDocument.FullDocument));
+        }
+
+        private static void AppendFinishedBoundary()
+        {
+            lock (transcriptLock)
+            {
+                string marker =
+                    $"========== RECORDING FINISHED {DateTime.Now:yyyy-MM-dd HH:mm:ss} — FILE SAVED ==========";
+                sessionDocument.FinishWithBoundary(marker);
+                string document = GetCorrectedDocumentLocked();
+                if (Caption != null)
+                    Caption.FullTranscriptionText = document;
+                TranscriptFileWriter.Write(document);
+            }
+        }
+
+        private static void WriteEditableDocument(
+            string document,
+            RecordingState state)
+        {
+            if (state == RecordingState.Stopped)
+                TranscriptFileWriter.WriteCompleted(document);
+            else
+                TranscriptFileWriter.Write(document);
         }
 
         private static string CaptureFinalSnapshot()
