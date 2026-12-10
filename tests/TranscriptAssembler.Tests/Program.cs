@@ -300,6 +300,31 @@ static void ResumeDiscardsExcludedIntervalAndCapturesOnlyNewText()
         nameof(ResumeDiscardsExcludedIntervalAndCapturesOnlyNewText) + " excluded text");
 }
 
+static void StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText()
+{
+    var document = new TranscriptSessionDocument();
+    const string marker = "========== STARTED 2026-12-10 10:30:00 ==========";
+    const string ignored =
+        "Thirty minutes of intentionally ignored noise. Existing unfinished phrase.";
+
+    document.StartWithBoundary(marker, ignored);
+    document.ApplySnapshot(
+        ignored + " First fully captured wanted phrase. More wanted content.");
+
+    AssertTrue(
+        document.FullDocument.StartsWith(marker, StringComparison.Ordinal),
+        nameof(StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText) + " marker");
+    AssertTrue(
+        document.FullDocument.Contains(
+            "First fully captured wanted phrase. More wanted content.",
+            StringComparison.Ordinal),
+        nameof(StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText) + " wanted text");
+    AssertTrue(
+        !document.FullDocument.Contains("ignored noise", StringComparison.OrdinalIgnoreCase) &&
+        !document.FullDocument.Contains("unfinished phrase", StringComparison.OrdinalIgnoreCase),
+        nameof(StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText) + " excluded text");
+}
+
 static void ResumeWorksWithShortExcludedBaseline()
 {
     var assembler = new TranscriptAssembler();
@@ -438,6 +463,7 @@ FormatsReadableParagraphsWithoutChangingText();
 DoesNotSplitCommonAbbreviations();
 ResumeMarkerIsAnIndependentFormattingBoundary();
 ResumeDiscardsExcludedIntervalAndCapturesOnlyNewText();
+StartBoundaryDiscardsEarlierCaptionsAndCapturesOnlyNewText();
 ResumeWorksWithShortExcludedBaseline();
 ResumePreservesVeryShortWantedPhrases();
 EditedFrozenTextSurvivesResume();

@@ -19,6 +19,13 @@ namespace LiveCaptionsTranscriber.utils
             return activeAssembler.Apply(snapshot);
         }
 
+        public void StartWithBoundary(string marker, string ignoredSnapshot)
+        {
+            Reset();
+            frozenDocument = marker.Trim();
+            activeAssembler.PrimeIgnoredWindow(ignoredSnapshot);
+        }
+
         public TranscriptFreezeResult FreezeActiveSegment()
         {
             string pending = activeAssembler.FlushPending();

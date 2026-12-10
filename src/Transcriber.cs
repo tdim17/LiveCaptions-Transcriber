@@ -453,17 +453,35 @@ namespace LiveCaptionsTranscriber
                     RawCaptionRecorder.StopSession();
 
                 AutomationElement preparedWindow = EnsureLiveCaptions();
+                string baselineSnapshot;
+                try
+                {
+                    baselineSnapshot = LiveCaptionsHandler.GetCaptions(preparedWindow);
+                }
+                catch (ElementNotAvailableException)
+                {
+                    Window = null;
+                    preparedWindow = EnsureLiveCaptions();
+                    baselineSnapshot = string.Empty;
+                }
+
                 lock (transcriptLock)
                 {
                     correctionService.BeginSession();
                     targetedCorrectionService.Reset();
-                    sessionDocument.Reset();
+                    string marker =
+                        $"========== STARTED {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==========";
+                    sessionDocument.StartWithBoundary(marker, baselineSnapshot);
                     pausedBaselineSnapshot = string.Empty;
                     while (pendingTextQueue.TryDequeue(out _))
                     {
                     }
                     Caption?.ClearFullTranscription();
                     TranscriptFileWriter.BeginSession();
+                    string formattedText = GetCorrectedDocumentLocked();
+                    if (Caption != null)
+                        Caption.FullTranscriptionText = formattedText;
+                    TranscriptFileWriter.Write(formattedText);
                     Window = preparedWindow;
                 }
                 ChangeState(RecordingState.Recording);
