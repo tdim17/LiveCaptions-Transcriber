@@ -70,7 +70,7 @@
                             Click="LiveCaptionsSettingsButton_Click"
                             Icon="{ui:SymbolIcon Settings24,
                                                  Filled=False}"
-                            ToolTip="Live Captions Settings">
+                            ToolTip="Settings">
                             <ui:Button.ContextMenu>
                                 <ContextMenu x:Name="LiveCaptionsSettingsMenu">
                                     <MenuItem
@@ -82,6 +82,12 @@
                                     <MenuItem
                                         Header="Caption style..."
                                         Click="CaptionStyleMenuItem_Click" />
+                                    <Separator />
+                                    <MenuItem
+                                        x:Name="SaveDiagnosticLogMenuItem"
+                                        Header="Save diagnostic log"
+                                        IsCheckable="True"
+                                        Click="SaveDiagnosticLogMenuItem_Click" />
                                 </ContextMenu>
                             </ui:Button.ContextMenu>
                         </ui:Button>
@@ -131,6 +137,13 @@
                         Icon="{ui:SymbolIcon Info24}"
                         NavigationCacheMode="Required"
                         TargetPageType="{x:Type local:InfoPage}" />
+                    <ui:NavigationViewItem
+                        Margin="0,3,0,0"
+                        Content="Diagnostics"
+                        FontFamily="Bahnschrift"
+                        Icon="{ui:SymbolIcon Search24}"
+                        NavigationCacheMode="Disabled"
+                        TargetPageType="{x:Type local:DiagnosticsPage}" />
                 </ui:NavigationView.MenuItems>
             </ui:NavigationView>
         </Grid>

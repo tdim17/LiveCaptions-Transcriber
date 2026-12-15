@@ -48,6 +48,10 @@ namespace LiveCaptionsTranscriber
                     FullTranscription_CopyCanExecute));
             PreviewMouseDown += CaptionPage_PreviewMouseDown;
             PreviewKeyDown += CaptionPage_PreviewKeyDown;
+            TranscriptionScrollViewer.AddHandler(Mouse.MouseWheelEvent,
+                new MouseWheelEventHandler(LogTranscriptMouseWheel), handledEventsToo: true);
+            TranscriptionScrollViewer.AddHandler(ScrollViewer.ScrollChangedEvent,
+                new ScrollChangedEventHandler(LogTranscriptScroll), handledEventsToo: true);
 
             Loaded += (s, e) =>
             {
@@ -596,8 +600,27 @@ namespace LiveCaptionsTranscriber
             object sender,
             MouseWheelEventArgs e)
         {
+            if (ScrollDiagnosticLog.Enabled)
+                ScrollDiagnosticLog.Record($"transcript-wheel-preview delta={e.Delta} inputTime={e.Timestamp} active={ownerWindow?.IsActive} textFocus={FullTranscription.IsKeyboardFocusWithin} editing={isEditing} recording={Transcriber.CurrentRecordingState} held={transcriptViewBuffer.IsHeld} selected={FullTranscription.SelectionLength > 0} offset={TranscriptionScrollViewer.VerticalOffset:F2} viewport={TranscriptionScrollViewer.ViewportHeight:F2} source={e.OriginalSource?.GetType().Name}");
             if (!isEditing)
                 HoldTranscriptView();
+        }
+
+        private void LogTranscriptMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (ScrollDiagnosticLog.Enabled)
+                ScrollDiagnosticLog.Record($"transcript-wheel-route delta={e.Delta} inputTime={e.Timestamp} handled={e.Handled}");
+        }
+
+        private void LogTranscriptScroll(object sender, ScrollChangedEventArgs e)
+        {
+            if (!ScrollDiagnosticLog.Enabled || e.VerticalChange == 0)
+                return;
+
+            string source = ReferenceEquals(e.OriginalSource, TranscriptionScrollViewer)
+                ? "transcript-scrollviewer"
+                : "nested-scrollviewer";
+            ScrollDiagnosticLog.Record($"transcript-scroll source={source} offset={e.VerticalOffset:F2} change={e.VerticalChange:F2} viewport={e.ViewportHeight:F2} extent={e.ExtentHeight:F2} viewportChange={e.ViewportHeightChange:F2} extentChange={e.ExtentHeightChange:F2}");
         }
 
         private void TranscriptionScrollViewer_ScrollChanged(
@@ -979,14 +1002,11 @@ namespace LiveCaptionsTranscriber
                 state is (RecordingState.Recording or RecordingState.Paused);
             bool canToggleRawLog = !isEditing &&
                 state is (RecordingState.Ready or RecordingState.Stopped);
-            RawLogButton.IsEnabled = true;
-            RawLogButton.IsHitTestVisible = canToggleRawLog;
-            RawLogButton.Focusable = canToggleRawLog;
-            RawLogButton.Opacity = 1;
+            RawLogButton.IsEnabled = canToggleRawLog;
             RawLogButton.Content = rawLogRequested ? "Raw Log: ON" : "Raw Log: OFF";
             string rawLogStyleKey = rawLogRequested
                 ? "RawLogOnButtonStyle"
-                : "RawLogOffButtonStyle";
+                : "NeutralActionButtonStyle";
             if (RawLogButton.TryFindResource(rawLogStyleKey) is Style rawLogStyle)
                 RawLogButton.Style = rawLogStyle;
             CopyButton.IsEnabled = !isStarting;
@@ -1022,7 +1042,7 @@ namespace LiveCaptionsTranscriber
                 RecordingState.Starting => "STARTING",
                 RecordingState.Recording => "●  RECORDING",
                 RecordingState.Paused => "PAUSED",
-                RecordingState.Stopped => "RECORDED — FILE SAVED",
+                RecordingState.Stopped => "FILE SAVED",
                 _ => state.ToString()
             };
             RecordingStatusBanner.ToolTip = state == RecordingState.Paused

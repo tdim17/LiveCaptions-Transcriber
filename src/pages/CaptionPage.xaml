@@ -37,11 +37,6 @@
                         VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                         RecognizesAccessKey="True" />
                 </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.42" />
-                    </Trigger>
-                </ControlTemplate.Triggers>
             </ControlTemplate>
             <Style x:Key="RedActionButtonStyle" TargetType="{x:Type ui:Button}">
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
@@ -60,9 +55,15 @@
                         <Setter Property="Background" Value="#A80000" />
                         <Setter Property="BorderBrush" Value="#A80000" />
                     </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Background" Value="#F0F0F0" />
+                        <Setter Property="BorderBrush" Value="#B8B8B8" />
+                        <Setter Property="Foreground" Value="#202020" />
+                        <Setter Property="Opacity" Value="0.42" />
+                    </Trigger>
                 </Style.Triggers>
             </Style>
-            <Style x:Key="RawLogOffButtonStyle" TargetType="{x:Type ui:Button}">
+            <Style x:Key="NeutralActionButtonStyle" TargetType="{x:Type ui:Button}">
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
                 <Setter Property="Background" Value="#F0F0F0" />
                 <Setter Property="BorderBrush" Value="#B8B8B8" />
@@ -76,6 +77,10 @@
                     </Trigger>
                     <Trigger Property="IsPressed" Value="True">
                         <Setter Property="Background" Value="#D4D4D4" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Background" Value="#F0F0F0" />
+                        <Setter Property="Opacity" Value="0.42" />
                     </Trigger>
                 </Style.Triggers>
             </Style>
@@ -94,6 +99,9 @@
                     </Trigger>
                     <Trigger Property="IsPressed" Value="True">
                         <Setter Property="Background" Value="#CC9900" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Background" Value="#FFC107" />
                     </Trigger>
                 </Style.Triggers>
             </Style>
@@ -159,9 +167,7 @@
                         Margin="0,0,8,0"
                         Padding="15,8"
                         Click="PauseButton_Click"
-                        Appearance="Secondary"
-                        Background="#F0F0F0"
-                        BorderBrush="#B8B8B8" />
+                        Style="{StaticResource NeutralActionButtonStyle}" />
                     <ui:Button
                         x:Name="ResumeButton"
                         Content="Resume"
@@ -175,15 +181,14 @@
                         Content="Stop"
                         Padding="15,8"
                         Click="StopButton_Click"
-                        Appearance="Secondary"
-                        Background="#F0F0F0"
-                        BorderBrush="#B8B8B8" />
+                        Style="{StaticResource NeutralActionButtonStyle}" />
                     <ui:Button
                         x:Name="RawLogButton"
                         Content="Raw Log: OFF"
                         Padding="12,8"
                         Click="RawLogButton_Click"
-                        Style="{StaticResource RawLogOffButtonStyle}"
+                        Style="{StaticResource NeutralActionButtonStyle}"
+                        ToolTipService.ShowOnDisabled="True"
                         ToolTip="Record raw Live Captions snapshots for this session" />
                 </StackPanel>
                 <Border

@@ -25,6 +25,7 @@ namespace LiveCaptionsTranscriber.models
         private Dictionary<string, string> windowBounds;
 
         public int MaxIdleInterval => maxIdleInterval;
+        public bool SaveDiagnosticLog { get; set; }
         public int MaxSyncInterval
         {
             get => maxSyncInterval;

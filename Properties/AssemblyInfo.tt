@@ -12,7 +12,7 @@ using System.Reflection;
 <#
     int major = 1;
     int minor = 8;
-    int build = 1;
+    int build = 5;
     int revision = 0;
 #>
 

@@ -1,0 +1,15 @@
+<Page
+    x:Class="LiveCaptionsTranscriber.DiagnosticsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="Diagnostics">
+    <StackPanel Margin="16">
+        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Diagnostics" />
+        <TextBlock x:Name="LogStatus" Margin="0,8,0,12" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal">
+            <ui:Button x:Name="OpenLogButton" Content="Open Log" Click="OpenLog_Click" />
+            <ui:Button x:Name="ClearLogButton" Margin="8,0,0,0" Content="Clear Log" Click="ClearLog_Click" />
+        </StackPanel>
+    </StackPanel>
+</Page>

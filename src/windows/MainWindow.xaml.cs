@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 using System.Diagnostics;
@@ -16,11 +17,16 @@ namespace LiveCaptionsTranscriber
     {
         public OverlayWindow? OverlayWindow { get; set; } = null;
         public bool IsAutoHeight { get; set; } = true;
+        private WindowState lastWindowState;
 
         public MainWindow()
         {
             InitializeComponent();
             ApplicationThemeManager.ApplySystemTheme();
+            SaveDiagnosticLogMenuItem.IsChecked = Transcriber.Setting?.SaveDiagnosticLog == true;
+            ScrollDiagnosticLog.SetEnabled(SaveDiagnosticLogMenuItem.IsChecked);
+            AddHandler(Mouse.PreviewMouseDownEvent,
+                new MouseButtonEventHandler(LogWindowMouseDown), handledEventsToo: true);
 
             Loaded += (s, e) =>
             {
@@ -60,6 +66,55 @@ namespace LiveCaptionsTranscriber
                 WindowHandler.RestoreState(this, windowState);
 
             ToggleTopmost(Transcriber.Setting.MainWindow.Topmost);
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            if (PresentationSource.FromVisual(this) is HwndSource source)
+                source.AddHook(LogNativeWheel);
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            if (ScrollDiagnosticLog.Enabled)
+                ScrollDiagnosticLog.Record($"window-activated state={WindowState}");
+            base.OnActivated(e);
+        }
+
+        protected override void OnDeactivated(EventArgs e)
+        {
+            if (ScrollDiagnosticLog.Enabled)
+                ScrollDiagnosticLog.Record($"window-deactivated state={WindowState}");
+            base.OnDeactivated(e);
+        }
+
+        protected override void OnStateChanged(EventArgs e)
+        {
+            WindowState previous = lastWindowState;
+            lastWindowState = WindowState;
+            if (ScrollDiagnosticLog.Enabled)
+                ScrollDiagnosticLog.Record($"window-state previous={previous} current={WindowState} active={IsActive}");
+            base.OnStateChanged(e);
+        }
+
+        private IntPtr LogNativeWheel(IntPtr hwnd, int message, IntPtr wParam,
+            IntPtr lParam, ref bool handled)
+        {
+            const int wmMouseWheel = 0x020A;
+            if (message == wmMouseWheel && ScrollDiagnosticLog.Enabled)
+            {
+                short delta = unchecked((short)(wParam.ToInt64() >> 16));
+                ScrollDiagnosticLog.Record($"native-wheel delta={delta} active={IsActive} state={WindowState}");
+            }
+
+            return IntPtr.Zero;
+        }
+
+        private void LogWindowMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (ScrollDiagnosticLog.Enabled && e.ChangedButton == MouseButton.Left)
+                ScrollDiagnosticLog.Record($"window-left-click active={IsActive} state={WindowState}");
         }
 
         private void TopmostButton_Click(object sender, RoutedEventArgs e)
@@ -165,6 +220,31 @@ namespace LiveCaptionsTranscriber
                     "Unable to open caption style",
                     exception.Message,
                     true);
+            }
+        }
+
+        private void SaveDiagnosticLogMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (Transcriber.Setting is not { } settings)
+            {
+                SaveDiagnosticLogMenuItem.IsChecked = ScrollDiagnosticLog.Enabled;
+                return;
+            }
+
+            bool previous = settings.SaveDiagnosticLog;
+            settings.SaveDiagnosticLog = SaveDiagnosticLogMenuItem.IsChecked;
+            try
+            {
+                settings.Save();
+                ScrollDiagnosticLog.SetEnabled(settings.SaveDiagnosticLog);
+                if (ScrollDiagnosticLog.Enabled)
+                    ScrollDiagnosticLog.Record($"window-snapshot active={IsActive} state={WindowState}");
+            }
+            catch (Exception exception)
+            {
+                settings.SaveDiagnosticLog = previous;
+                SaveDiagnosticLogMenuItem.IsChecked = previous;
+                ShowSnackbar("Unable to save diagnostics settings", exception.Message, true);
             }
         }
 

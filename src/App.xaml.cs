@@ -25,6 +25,7 @@ namespace LiveCaptionsTranscriber
 
             Transcriber.Shutdown();
             RawCaptionRecorder.Shutdown();
+            ScrollDiagnosticLog.Shutdown();
 
             if (Transcriber.Window != null)
             {
