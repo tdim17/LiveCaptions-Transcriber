@@ -9,6 +9,7 @@ namespace LiveCaptionsTranscriber.utils
         public const int WS_EX_TRANSPARENT = 0x00000020;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
 
+        public const int SW_SHOWNOACTIVATE = 4;
         public const int SW_MINIMIZE = 6;
         public const int SW_RESTORE = 9;
 

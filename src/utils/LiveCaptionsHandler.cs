@@ -169,6 +169,9 @@ namespace LiveCaptionsTranscriber.utils
 
             try
             {
+                // XAML flyouts need a visible owner to materialize their submenu items.
+                nint handle = new nint(window.Current.NativeWindowHandle);
+                WindowsAPI.ShowWindow(handle, WindowsAPI.SW_SHOWNOACTIVATE);
                 OpenSettingsMenu(window);
                 if (includeMicrophoneAudio != null)
                 {
@@ -214,20 +217,49 @@ namespace LiveCaptionsTranscriber.utils
             AutomationElement window,
             params string[] automationIds)
         {
+            var sameProcess = new PropertyCondition(
+                AutomationElement.ProcessIdProperty, window.Current.ProcessId);
             var stopwatch = Stopwatch.StartNew();
             while (stopwatch.ElapsedMilliseconds < MenuElementTimeoutMilliseconds)
             {
+                // The flyout may have its own HWND outside the main UI Automation tree.
+                AutomationElementCollection popupRoots = AutomationElement.RootElement.FindAll(
+                    TreeScope.Children, sameProcess);
                 foreach (string automationId in automationIds)
                 {
-                    AutomationElement? element = FindElementByAId(window, automationId);
+                    AutomationElement? element = FindVisibleMenuElement(window, automationId);
                     if (element != null)
                         return element;
+
+                    foreach (AutomationElement root in popupRoots)
+                    {
+                        if (root.Equals(window))
+                            continue;
+                        element = FindVisibleMenuElement(root, automationId);
+                        if (element != null)
+                            return element;
+                    }
                 }
                 Thread.Sleep(25);
             }
 
             throw new InvalidOperationException(
                 $"Windows Live Captions control '{string.Join("' or '", automationIds)}' was not found.");
+        }
+
+        private static AutomationElement? FindVisibleMenuElement(AutomationElement root, string automationId)
+        {
+            try
+            {
+                var match = new AndCondition(
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, automationId),
+                    new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+                return root.FindFirst(TreeScope.Element | TreeScope.Descendants, match);
+            }
+            catch (ElementNotAvailableException)
+            {
+                return null;
+            }
         }
 
         private static void InvokeOrExpand(AutomationElement element)
