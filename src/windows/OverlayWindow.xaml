@@ -139,6 +139,12 @@
                             Cursor="Hand"
                             Icon="{ui:SymbolIcon lockClosed16, Filled=False}"
                             ToolTip="Click Through" />
+                        <ui:Button
+                            Margin="5,0,0,0"
+                            Background="#FFAAAAAA"
+                            Click="NativeSettingsButton_Click"
+                            Icon="{ui:SymbolIcon Settings24}"
+                            ToolTip="Windows Live Captions Settings" />
                     </StackPanel>
                     
                     <!-- Live preview copy control (Right Side) -->

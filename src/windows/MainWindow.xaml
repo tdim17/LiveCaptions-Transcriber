@@ -140,6 +140,13 @@
                         TargetPageType="{x:Type local:DiagnosticsPage}" />
                 </ui:NavigationView.MenuItems>
             </ui:NavigationView>
+            <Border
+                Grid.Row="0"
+                Height="5"
+                VerticalAlignment="Top"
+                Background="Transparent"
+                Cursor="SizeNS"
+                PreviewMouseLeftButtonDown="TopResizeBorder_MouseLeftButtonDown" />
         </Grid>
         <ui:SnackbarPresenter x:Name="SnackbarHost" Grid.Row="0" />
         <ContentPresenter

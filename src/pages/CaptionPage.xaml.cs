@@ -28,6 +28,8 @@ namespace LiveCaptionsTranscriber
         private bool isSelectionCorrectionOpen;
         private bool replaceMode;
         private int transcriptRefreshPending;
+        private readonly WheelLineAccumulator wheelLines = new();
+        private double? wheelOffset;
         private int currentSearchMatch = -1;
         private string editOriginalText = string.Empty;
         private string selectionAnchorDocument = string.Empty;
@@ -62,6 +64,7 @@ namespace LiveCaptionsTranscriber
                 {
                     ownerWindow.RootNavigation.SizeChanged += RootNavigation_SizeChanged;
                     ownerWindow.Deactivated += OwnerWindow_Deactivated;
+                    ownerWindow.Activated += ResetWheelInput;
                     ConstrainToNavigationViewport(
                         ownerWindow.RootNavigation.ActualHeight);
                 }
@@ -78,6 +81,7 @@ namespace LiveCaptionsTranscriber
                 {
                     ownerWindow.RootNavigation.SizeChanged -= RootNavigation_SizeChanged;
                     ownerWindow.Deactivated -= OwnerWindow_Deactivated;
+                    ownerWindow.Activated -= ResetWheelInput;
                     ownerWindow = null;
                 }
             };
@@ -604,6 +608,21 @@ namespace LiveCaptionsTranscriber
                 ScrollDiagnosticLog.Record($"transcript-wheel-preview delta={e.Delta} inputTime={e.Timestamp} active={ownerWindow?.IsActive} textFocus={FullTranscription.IsKeyboardFocusWithin} editing={isEditing} recording={Transcriber.CurrentRecordingState} held={transcriptViewBuffer.IsHeld} selected={FullTranscription.SelectionLength > 0} offset={TranscriptionScrollViewer.VerticalOffset:F2} viewport={TranscriptionScrollViewer.ViewportHeight:F2} source={e.OriginalSource?.GetType().Name}");
             if (!isEditing)
                 HoldTranscriptView();
+
+            // WPF's default wheel handler can advance a full step for a fractional delta.
+            e.Handled = true;
+            int lines = wheelLines.Add(e.Delta);
+            if (lines == 0)
+                return;
+
+            Rect firstCharacter = FullTranscription.GetRectFromCharacterIndex(0);
+            double lineHeight = firstCharacter.IsEmpty || firstCharacter.Height <= 0
+                ? FullTranscription.FontFamily.LineSpacing * FullTranscription.FontSize
+                : firstCharacter.Height;
+            wheelOffset = Math.Clamp(
+                (wheelOffset ?? TranscriptionScrollViewer.VerticalOffset) - lines * lineHeight,
+                0, TranscriptionScrollViewer.ScrollableHeight);
+            TranscriptionScrollViewer.ScrollToVerticalOffset(wheelOffset.Value);
         }
 
         private void LogTranscriptMouseWheel(object sender, MouseWheelEventArgs e)
@@ -627,6 +646,12 @@ namespace LiveCaptionsTranscriber
             object sender,
             ScrollChangedEventArgs e)
         {
+            if (ReferenceEquals(e.OriginalSource, TranscriptionScrollViewer) &&
+                wheelOffset is double requestedOffset &&
+                (Math.Abs(requestedOffset - e.VerticalOffset) < 0.5 ||
+                 e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0))
+                wheelOffset = null;
+
             if (!isEditing && !isApplyingTranscriptView &&
                 transcriptViewBuffer.IsHeld && !transcriptPointerDown &&
                 FullTranscription.SelectionLength == 0 && IsTranscriptAtBottom())
@@ -648,6 +673,7 @@ namespace LiveCaptionsTranscriber
 
         private void CaptionPage_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
+            ResetWheelInput(sender, e);
             if (isEditing || e.OriginalSource is not DependencyObject source ||
                 IsDescendantOrSelf(source, TranscriptionScrollViewer) ||
                 isSearchOpen && IsDescendantOrSelf(source, SearchPanel) ||
@@ -712,8 +738,15 @@ namespace LiveCaptionsTranscriber
 
         private void OwnerWindow_Deactivated(object? sender, EventArgs e)
         {
+            ResetWheelInput(sender, e);
             if (!isEditing && !isSearchOpen && !isSelectionCorrectionOpen)
                 ReleaseTranscriptView();
+        }
+
+        private void ResetWheelInput(object? sender, EventArgs e)
+        {
+            wheelLines.Reset();
+            wheelOffset = null;
         }
 
         private void HoldTranscriptView()

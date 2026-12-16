@@ -24,7 +24,7 @@ namespace LiveCaptionsTranscriber
         private static readonly object recordingStateLock = new();
         private static readonly object liveCaptionsLock = new();
         private static int recordingState = (int)RecordingState.Ready;
-        private static bool microphoneAudioRequested;
+        private static bool? lastConfirmedMicrophoneAudio;
         private static string pausedBaselineSnapshot = string.Empty;
         private static int stopping;
         private static int shutdownStarted;
@@ -40,12 +40,13 @@ namespace LiveCaptionsTranscriber
         public static RecordingState CurrentRecordingState =>
             (RecordingState)Volatile.Read(ref recordingState);
         public static string? CurrentTranscriptFile => TranscriptFileWriter.FilePath;
-        public static bool MicrophoneAudioRequested
+        public static bool? MicrophoneAudioEnabled
         {
             get
             {
                 lock (recordingStateLock)
-                    return microphoneAudioRequested;
+                    return Window == null ? false :
+                        LiveCaptionsHandler.ReadMicrophoneAudioPreference() ?? lastConfirmedMicrophoneAudio;
             }
         }
 
@@ -593,31 +594,36 @@ namespace LiveCaptionsTranscriber
 
         public static void ToggleMicrophoneAudio()
         {
-            bool requested;
-            AutomationElement? currentWindow;
-
-            lock (recordingStateLock)
+            lock (liveCaptionsLock)
             {
-                if ((RecordingState)recordingState == RecordingState.Starting)
+                if (CurrentRecordingState == RecordingState.Starting)
                     throw new InvalidOperationException(
                         "Wait until Windows Live Captions finishes starting.");
 
-                requested = !microphoneAudioRequested;
-                currentWindow = Window;
+                bool confirmed = LiveCaptionsHandler.ChangeMicrophoneAudio(EnsureLiveCaptions());
+                lock (recordingStateLock)
+                    lastConfirmedMicrophoneAudio = confirmed;
             }
-
-            // Live Captions stays active for the application's lifetime, so this
-            // always represents an explicit user command against the live engine.
-            if (currentWindow != null)
-            {
-                LiveCaptionsHandler.SetPreferences(
-                    currentWindow,
-                    includeMicrophoneAudio: requested);
-            }
-
-            lock (recordingStateLock)
-                microphoneAudioRequested = requested;
             LiveCaptionsOptionsChanged?.Invoke();
+        }
+
+        public static nint OpenNativeSettings()
+        {
+            lock (liveCaptionsLock)
+            {
+                AutomationElement captionsWindow = EnsureLiveCaptions();
+                nint handle = new nint(captionsWindow.Current.NativeWindowHandle);
+                try
+                {
+                    LiveCaptionsHandler.ShowSettings(captionsWindow);
+                    return handle;
+                }
+                catch
+                {
+                    LiveCaptionsHandler.HideSettingsWindow(handle);
+                    throw;
+                }
+            }
         }
 
         public static void Shutdown()
@@ -742,13 +748,24 @@ namespace LiveCaptionsTranscriber
         {
             AutomationElement preparedWindow = LiveCaptionsHandler.LaunchLiveCaptions();
             LiveCaptionsHandler.FixLiveCaptions(preparedWindow);
-            if (MicrophoneAudioRequested)
+            try
             {
-                LiveCaptionsHandler.SetPreferences(
-                    preparedWindow,
-                    includeMicrophoneAudio: true);
+                bool microphoneEnabled = LiveCaptionsHandler.ReadMicrophoneAudioPreference() == true &&
+                    LiveCaptionsHandler.ChangeMicrophoneAudio(preparedWindow, enable: false);
+                lock (recordingStateLock)
+                    lastConfirmedMicrophoneAudio = microphoneEnabled;
             }
-            LiveCaptionsHandler.HideLiveCaptions(preparedWindow);
+            catch (Exception error)
+            {
+                // A preference failure must not stop captions from being collected.
+                System.Diagnostics.Debug.WriteLine(error);
+                lock (recordingStateLock)
+                    lastConfirmedMicrophoneAudio = null;
+            }
+            finally
+            {
+                LiveCaptionsHandler.HideLiveCaptions(preparedWindow);
+            }
             return preparedWindow;
         }
 

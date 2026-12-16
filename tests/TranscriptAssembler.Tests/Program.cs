@@ -14,6 +14,21 @@ static void AssertTrue(bool value, string name)
         throw new InvalidOperationException($"{name} failed.");
 }
 
+static void WheelScrollsOneLinePerDetentInEitherDirection()
+{
+    var wheel = new WheelLineAccumulator();
+    AssertTrue(wheel.Add(120) == 1, "one upward detent");
+    AssertTrue(wheel.Add(-120) == -1, "one downward detent");
+    for (int i = 0; i < 19; i++)
+        AssertTrue(wheel.Add(6) == 0, "partial motion does not scroll a line");
+    AssertTrue(wheel.Add(6) == 1, "small deltas make one line in total");
+    AssertTrue(wheel.Add(-180) == -1 && wheel.Add(-60) == -1, "partial motion preserved across events");
+    AssertTrue(wheel.Add(90) == 0 && wheel.Add(-90) == 0, "opposite motion cancels");
+    wheel.Add(114);
+    wheel.Reset();
+    AssertTrue(wheel.Add(6) == 0, "partial motion is cleared when input state changes");
+}
+
 static void EditedFrozenTextSurvivesResume()
 {
     var document = new TranscriptSessionDocument();
@@ -479,6 +494,7 @@ static void VocabularyRuleCanStartAfterExistingText()
         nameof(VocabularyRuleCanStartAfterExistingText));
 }
 
+WheelScrollsOneLinePerDetentInEitherDirection();
 TemporaryPeriodsAreReplaced();
 RollingWindowKeepsDroppedHistory();
 RepeatedLeadingWordDoesNotDropRolledSentence();

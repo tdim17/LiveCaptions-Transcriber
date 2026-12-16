@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 using System.Diagnostics;
@@ -18,6 +19,11 @@ namespace LiveCaptionsTranscriber
         public OverlayWindow? OverlayWindow { get; set; } = null;
         public bool IsAutoHeight { get; set; } = true;
         private WindowState lastWindowState;
+        private readonly DispatcherTimer microphoneStateTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+        private bool? displayedMicrophoneState;
+        private bool microphoneCommandPending;
+        private bool nativeSettingsPending;
+        private nint nativeSettingsWindow;
 
         public MainWindow()
         {
@@ -44,12 +50,21 @@ namespace LiveCaptionsTranscriber
                 Transcriber.LiveCaptionsOptionsChanged += LiveCaptionsOptionsChanged;
                 Transcriber.RecordingStateChanged += LiveCaptionsOptionsChanged;
                 RefreshLiveCaptionsOptions();
+                microphoneStateTimer.Start();
             };
 
             Closed += (s, e) =>
             {
                 Transcriber.LiveCaptionsOptionsChanged -= LiveCaptionsOptionsChanged;
                 Transcriber.RecordingStateChanged -= LiveCaptionsOptionsChanged;
+                microphoneStateTimer.Stop();
+            };
+
+            microphoneStateTimer.Tick += (_, _) =>
+            {
+                bool? state = Transcriber.MicrophoneAudioEnabled;
+                if (state != displayedMicrophoneState)
+                    RefreshLiveCaptionsOptions(state);
             };
 
             double screenWidth = SystemParameters.PrimaryScreenWidth;
@@ -77,6 +92,7 @@ namespace LiveCaptionsTranscriber
 
         protected override void OnActivated(EventArgs e)
         {
+            CloseNativeSettings();
             if (ScrollDiagnosticLog.Enabled)
                 ScrollDiagnosticLog.Record($"window-activated state={WindowState}");
             base.OnActivated(e);
@@ -129,6 +145,23 @@ namespace LiveCaptionsTranscriber
             CaptionPage.Instance?.PrepareForWindowDrag();
         }
 
+        private void TopResizeBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (WindowState != WindowState.Normal ||
+                ResizeMode is not (ResizeMode.CanResize or ResizeMode.CanResizeWithGrip))
+                return;
+
+            const uint nonClientLeftButtonDown = 0x00A1;
+            const int topResizeHit = 12;
+            Point screenPoint = PointToScreen(e.GetPosition(this));
+            int packedPosition = unchecked(((int)screenPoint.X & 0xFFFF) | ((int)screenPoint.Y << 16));
+            e.Handled = true;
+            CaptionPage.Instance?.PrepareForWindowDrag();
+            WindowsAPI.ReleaseCapture();
+            WindowsAPI.SendMessage(new WindowInteropHelper(this).Handle,
+                nonClientLeftButtonDown, topResizeHit, packedPosition);
+        }
+
         private void MainWindow_PreviewMouseMove(object sender, MouseEventArgs e)
         {
             if (e.LeftButton != MouseButtonState.Pressed ||
@@ -169,6 +202,10 @@ namespace LiveCaptionsTranscriber
 
         private async Task ToggleMicrophoneAudio()
         {
+            if (microphoneCommandPending || nativeSettingsPending)
+                return;
+
+            microphoneCommandPending = true;
             MicrophoneButton.IsEnabled = false;
             try
             {
@@ -183,8 +220,38 @@ namespace LiveCaptionsTranscriber
             }
             finally
             {
+                microphoneCommandPending = false;
                 RefreshLiveCaptionsOptions();
             }
+        }
+
+        internal async Task OpenNativeSettings()
+        {
+            if (nativeSettingsPending || microphoneCommandPending)
+                return;
+
+            nativeSettingsPending = true;
+            try
+            {
+                nativeSettingsWindow = await Task.Run(Transcriber.OpenNativeSettings);
+            }
+            catch (Exception error)
+            {
+                ShowSnackbar("Unable to open Windows Live Captions settings", error.Message, true);
+            }
+            finally
+            {
+                nativeSettingsPending = false;
+            }
+        }
+
+        private void CloseNativeSettings()
+        {
+            if (nativeSettingsWindow == 0)
+                return;
+
+            LiveCaptionsHandler.HideSettingsWindow(nativeSettingsWindow);
+            nativeSettingsWindow = 0;
         }
 
         private void LiveCaptionsSettingsButton_Click(
@@ -246,16 +313,23 @@ namespace LiveCaptionsTranscriber
             Dispatcher.BeginInvoke(new Action(RefreshLiveCaptionsOptions));
         }
 
-        private void RefreshLiveCaptionsOptions()
+        private void RefreshLiveCaptionsOptions() =>
+            RefreshLiveCaptionsOptions(Transcriber.MicrophoneAudioEnabled);
+
+        private void RefreshLiveCaptionsOptions(bool? microphoneEnabled)
         {
-            bool microphoneRequested = Transcriber.MicrophoneAudioRequested;
+            displayedMicrophoneState = microphoneEnabled;
+            bool microphoneRequested = microphoneEnabled == true;
             bool isStarting =
                 Transcriber.CurrentRecordingState == models.RecordingState.Starting;
 
-            MicrophoneButton.IsEnabled = !isStarting;
-            MicrophoneButton.ToolTip = microphoneRequested
-                ? "Microphone audio: On"
-                : "Microphone audio: Off";
+            MicrophoneButton.IsEnabled = !isStarting && !microphoneCommandPending;
+            MicrophoneButton.ToolTip = microphoneEnabled switch
+            {
+                true => "Microphone audio: On",
+                false => "Microphone audio: Off",
+                _ => "Microphone audio: State unavailable"
+            };
 
             if (MicrophoneButton.Icon is SymbolIcon symbolIcon)
             {
@@ -296,6 +370,7 @@ namespace LiveCaptionsTranscriber
             }
 
             OverlayWindow = new OverlayWindow();
+            OverlayWindow.Activated += (_, _) => CloseNativeSettings();
             OverlayWindow.SizeChanged +=
                 (s, e) => WindowHandler.SaveState(OverlayWindow, Transcriber.Setting);
             OverlayWindow.LocationChanged +=

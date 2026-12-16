@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows.Automation;
+using Microsoft.Win32;
 
 namespace LiveCaptionsTranscriber.utils
 {
@@ -159,59 +160,113 @@ namespace LiveCaptionsTranscriber.utils
             return false;
         }
 
-        public static void SetPreferences(
-            AutomationElement window,
-            bool? includeMicrophoneAudio = null,
-            bool? filterProfanity = null)
+        public static bool? ReadMicrophoneAudioPreference()
         {
-            if (includeMicrophoneAudio == null && filterProfanity == null)
-                return;
-
             try
             {
-                // XAML flyouts need a visible owner to materialize their submenu items.
-                nint handle = new nint(window.Current.NativeWindowHandle);
-                WindowsAPI.ShowWindowAsync(handle, WindowsAPI.SW_RESTORE);
-                OpenSettingsMenu(window);
-                if (includeMicrophoneAudio != null)
+                // Current Windows builds store independent system-audio and microphone flags.
+                object? value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\LiveCaptions\UI",
+                    "AudioCaptureMode", null);
+                return value is int mode && mode is >= 0 and <= 3 ? (mode & 2) != 0 : null;
+            }
+            catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+            {
+                return null;
+            }
+        }
+
+        public static bool ChangeMicrophoneAudio(AutomationElement window, bool? enable = null)
+        {
+            nint handle = new nint(window.Current.NativeWindowHandle);
+            bool reveal = WindowsAPI.IsIconic(handle) || !WindowsAPI.IsWindowVisible(handle);
+            try
+            {
+                window = ShowSettings(window);
+                AutomationElement microphoneItem = OpenMicrophoneItem(window);
+                bool current = ReadToggleState(microphoneItem);
+                bool desired = enable ?? !current;
+                if (desired == current)
+                    return current;
+
+                bool? previousPreference = ReadMicrophoneAudioPreference();
+                SetToggleState(microphoneItem, desired);
+                if (previousPreference == current &&
+                    SpinWaitFor(() => ReadMicrophoneAudioPreference() == desired))
+                    return desired;
+
+                // On older builds, the menu item is the source of truth. It can be recreated by a toggle.
+                bool confirmed;
+                try { confirmed = ReadToggleState(microphoneItem); }
+                catch (ElementNotAvailableException)
                 {
-                    // New Windows builds moved the same microphone toggle to Audio source.
-                    AutomationElement microphoneMenu = WaitForElementByAId(
-                        window, "AudioSourceMenuFlyoutSubItem", "PreferencesButton");
-                    InvokeOrExpand(microphoneMenu);
-                    AutomationElement microphoneItem = WaitForElementByAId(
-                        window, "MicrophoneMenuFlyoutItem");
-                    SetToggleState(microphoneItem, includeMicrophoneAudio.Value);
+                    OpenSettingsMenu(window);
+                    confirmed = ReadToggleState(OpenMicrophoneItem(window));
                 }
 
-                if (filterProfanity != null)
-                {
-                    if (includeMicrophoneAudio != null)
-                        OpenSettingsMenu(window);
-                    InvokeOrExpand(WaitForElementByAId(window, "PreferencesButton"));
-                    AutomationElement profanityItem = WaitForElementByAId(
-                        window, "ProfanityFilterMenuFlyoutItem");
-                    SetToggleState(profanityItem, filterProfanity.Value);
-                }
+                if (confirmed != desired || ReadMicrophoneAudioPreference() == !desired)
+                    throw new InvalidOperationException("Windows Live Captions did not confirm the new microphone state.");
+                return confirmed;
             }
             finally
             {
-                try
-                {
-                    WindowsAPI.ShowWindowAsync(new nint(window.Current.NativeWindowHandle),
-                        WindowsAPI.SW_MINIMIZE);
-                }
-                catch (ElementNotAvailableException)
-                {
-                    // Windows has already closed the window and its menu.
-                }
+                if (reveal)
+                    HideSettingsWindow(handle);
             }
+        }
+
+        public static AutomationElement ShowSettings(AutomationElement window)
+        {
+            nint handle = new nint(window.Current.NativeWindowHandle);
+            int style = WindowsAPI.GetWindowLong(handle, WindowsAPI.GWL_EXSTYLE);
+            WindowsAPI.SetWindowLong(handle, WindowsAPI.GWL_EXSTYLE, style & ~WindowsAPI.WS_EX_TOOLWINDOW);
+            if (WindowsAPI.IsIconic(handle) || !WindowsAPI.IsWindowVisible(handle))
+                WindowsAPI.ShowWindowAsync(handle, WindowsAPI.SW_RESTORE);
+
+            if (!SpinWaitFor(() => WindowsAPI.IsWindowVisible(handle) && !WindowsAPI.IsIconic(handle)))
+                throw new InvalidOperationException("The Windows Live Captions window did not finish restoring.");
+
+            WindowsAPI.SetForegroundWindow(handle);
+            AutomationElement restoredWindow = AutomationElement.FromHandle(handle);
+            OpenSettingsMenu(restoredWindow);
+            return restoredWindow;
+        }
+
+        public static void HideSettingsWindow(nint handle)
+        {
+            int style = WindowsAPI.GetWindowLong(handle, WindowsAPI.GWL_EXSTYLE);
+            WindowsAPI.ShowWindowAsync(handle, WindowsAPI.SW_MINIMIZE);
+            WindowsAPI.SetWindowLong(handle, WindowsAPI.GWL_EXSTYLE, style | WindowsAPI.WS_EX_TOOLWINDOW);
+        }
+
+        private static bool SpinWaitFor(Func<bool> condition)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            do
+            {
+                if (condition())
+                    return true;
+                Thread.Sleep(25);
+            } while (stopwatch.ElapsedMilliseconds < MenuElementTimeoutMilliseconds);
+            return false;
+        }
+
+        private static AutomationElement OpenMicrophoneItem(AutomationElement window)
+        {
+            AutomationElement microphoneMenu = WaitForElementByAId(
+                window, "AudioSourceMenuFlyoutSubItem", "PreferencesButton");
+            InvokeOrExpand(microphoneMenu);
+            return WaitForElementByAId(window, "MicrophoneMenuFlyoutItem");
         }
 
         private static void OpenSettingsMenu(AutomationElement window)
         {
-            if (FindElementByAId(window, "SettingsMenuFlyout") == null)
-                InvokeOrExpand(WaitForElementByAId(window, "SettingsButton"));
+            if (FindVisibleMenuElement(window, "SettingsMenuFlyout") != null)
+                return;
+
+            AutomationElement? gear = null;
+            if (!SpinWaitFor(() => (gear = FindElementByAId(window, "SettingsButton"))?.Current.IsEnabled == true))
+                throw new InvalidOperationException("Windows Live Captions did not expose its Settings button.");
+            InvokeOrExpand(gear!);
         }
 
         private static AutomationElement WaitForElementByAId(
@@ -223,29 +278,25 @@ namespace LiveCaptionsTranscriber.utils
             var stopwatch = Stopwatch.StartNew();
             while (stopwatch.ElapsedMilliseconds < MenuElementTimeoutMilliseconds)
             {
-                foreach (string automationId in automationIds)
-                {
-                    AutomationElement? element = FindVisibleMenuElement(window, automationId);
-                    if (element != null)
-                        return element;
-                }
-
                 // The flyout can have its own HWND. Filter by PID before making UIA calls.
+                var roots = new List<AutomationElement> { window };
                 foreach (nint handle in GetVisiblePopupHandles(processId, windowHandle))
                 {
-                    AutomationElement popup;
                     try
                     {
-                        popup = AutomationElement.FromHandle(handle);
+                        roots.Add(AutomationElement.FromHandle(handle));
                     }
                     catch (Exception error) when (error is ElementNotAvailableException or ArgumentException)
                     {
                         continue; // The popup closed before UI Automation could bind to it.
                     }
+                }
 
-                    foreach (string automationId in automationIds)
+                foreach (string automationId in automationIds)
+                {
+                    foreach (AutomationElement root in roots)
                     {
-                        AutomationElement? element = FindVisibleMenuElement(popup, automationId);
+                        AutomationElement? element = FindVisibleMenuElement(root, automationId);
                         if (element != null)
                             return element;
                     }
@@ -343,6 +394,17 @@ namespace LiveCaptionsTranscriber.utils
 
             throw new InvalidOperationException(
                 $"Windows Live Captions control '{element.Current.AutomationId}' does not expose a toggle state.");
+        }
+
+        private static bool ReadToggleState(AutomationElement element)
+        {
+            if (element.TryGetCurrentPattern(TogglePattern.Pattern, out object? toggle) &&
+                toggle is TogglePattern togglePattern)
+                return togglePattern.Current.ToggleState == ToggleState.On;
+            if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object? selection) &&
+                selection is SelectionItemPattern selectionPattern)
+                return selectionPattern.Current.IsSelected;
+            throw new InvalidOperationException("Windows Live Captions did not expose the microphone state.");
         }
 
         private static void KillAllProcessesByPName(string processName)

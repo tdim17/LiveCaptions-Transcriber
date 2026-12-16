@@ -53,6 +53,12 @@ namespace LiveCaptionsTranscriber
             ApplyBackgroundOpacity();
         }
 
+        private async void NativeSettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (Application.Current.MainWindow is MainWindow mainWindow)
+                await mainWindow.OpenNativeSettings();
+        }
+
         private void Border_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (e.LeftButton == MouseButtonState.Pressed)

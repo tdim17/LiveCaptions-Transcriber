@@ -11,6 +11,7 @@
     <Compile Include="..\..\src\utils\TranscriptDocumentFormatter.cs" Link="TranscriptDocumentFormatter.cs" />
     <Compile Include="..\..\src\utils\TranscriptSessionDocument.cs" Link="TranscriptSessionDocument.cs" />
     <Compile Include="..\..\src\utils\TranscriptViewBuffer.cs" Link="TranscriptViewBuffer.cs" />
+    <Compile Include="..\..\src\utils\WheelLineAccumulator.cs" Link="WheelLineAccumulator.cs" />
     <Compile Include="..\..\src\utils\TranscriptCorrectionService.cs" Link="TranscriptCorrectionService.cs" />
     <Compile Include="..\..\src\utils\TargetedTranscriptCorrectionService.cs" Link="TargetedTranscriptCorrectionService.cs" />
   </ItemGroup>

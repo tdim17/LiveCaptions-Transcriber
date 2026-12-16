@@ -26,6 +26,15 @@ namespace LiveCaptionsTranscriber.utils
         [DllImport("user32.dll")]
         public static extern bool IsWindowVisible(nint hWnd);
 
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(nint hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        public static extern nint SendMessage(nint hWnd, uint message, nint wParam, nint lParam);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int GetWindowLong(nint hWnd, int nIndex);
 
