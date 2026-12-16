@@ -9,12 +9,22 @@ namespace LiveCaptionsTranscriber.utils
         public const int WS_EX_TRANSPARENT = 0x00000020;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
 
-        public const int SW_SHOWNOACTIVATE = 4;
         public const int SW_MINIMIZE = 6;
         public const int SW_RESTORE = 9;
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool ShowWindowAsync(nint hWnd, int nCmdShow);
+
+        public delegate bool EnumWindowsCallback(nint hWnd, nint parameter);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumWindows(EnumWindowsCallback callback, nint parameter);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindowVisible(nint hWnd);
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int GetWindowLong(nint hWnd, int nIndex);

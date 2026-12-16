@@ -171,7 +171,7 @@ namespace LiveCaptionsTranscriber.utils
             {
                 // XAML flyouts need a visible owner to materialize their submenu items.
                 nint handle = new nint(window.Current.NativeWindowHandle);
-                WindowsAPI.ShowWindow(handle, WindowsAPI.SW_SHOWNOACTIVATE);
+                WindowsAPI.ShowWindowAsync(handle, WindowsAPI.SW_RESTORE);
                 OpenSettingsMenu(window);
                 if (includeMicrophoneAudio != null)
                 {
@@ -198,7 +198,8 @@ namespace LiveCaptionsTranscriber.utils
             {
                 try
                 {
-                    HideLiveCaptions(window);
+                    WindowsAPI.ShowWindowAsync(new nint(window.Current.NativeWindowHandle),
+                        WindowsAPI.SW_MINIMIZE);
                 }
                 catch (ElementNotAvailableException)
                 {
@@ -217,25 +218,34 @@ namespace LiveCaptionsTranscriber.utils
             AutomationElement window,
             params string[] automationIds)
         {
-            var sameProcess = new PropertyCondition(
-                AutomationElement.ProcessIdProperty, window.Current.ProcessId);
+            int processId = window.Current.ProcessId;
+            nint windowHandle = new nint(window.Current.NativeWindowHandle);
             var stopwatch = Stopwatch.StartNew();
             while (stopwatch.ElapsedMilliseconds < MenuElementTimeoutMilliseconds)
             {
-                // The flyout may have its own HWND outside the main UI Automation tree.
-                AutomationElementCollection popupRoots = AutomationElement.RootElement.FindAll(
-                    TreeScope.Children, sameProcess);
                 foreach (string automationId in automationIds)
                 {
                     AutomationElement? element = FindVisibleMenuElement(window, automationId);
                     if (element != null)
                         return element;
+                }
 
-                    foreach (AutomationElement root in popupRoots)
+                // The flyout can have its own HWND. Filter by PID before making UIA calls.
+                foreach (nint handle in GetVisiblePopupHandles(processId, windowHandle))
+                {
+                    AutomationElement popup;
+                    try
                     {
-                        if (root.Equals(window))
-                            continue;
-                        element = FindVisibleMenuElement(root, automationId);
+                        popup = AutomationElement.FromHandle(handle);
+                    }
+                    catch (Exception error) when (error is ElementNotAvailableException or ArgumentException)
+                    {
+                        continue; // The popup closed before UI Automation could bind to it.
+                    }
+
+                    foreach (string automationId in automationIds)
+                    {
+                        AutomationElement? element = FindVisibleMenuElement(popup, automationId);
                         if (element != null)
                             return element;
                     }
@@ -245,6 +255,23 @@ namespace LiveCaptionsTranscriber.utils
 
             throw new InvalidOperationException(
                 $"Windows Live Captions control '{string.Join("' or '", automationIds)}' was not found.");
+        }
+
+        private static List<nint> GetVisiblePopupHandles(int processId, nint ownerHandle)
+        {
+            var handles = new List<nint>();
+            WindowsAPI.EnumWindows((handle, _) =>
+            {
+                if (handle != ownerHandle && WindowsAPI.IsWindowVisible(handle))
+                {
+                    WindowsAPI.GetWindowThreadProcessId(handle, out int windowProcessId);
+                    if (windowProcessId == processId)
+                        handles.Add(handle);
+                }
+
+                return true;
+            }, 0);
+            return handles;
         }
 
         private static AutomationElement? FindVisibleMenuElement(AutomationElement root, string automationId)
