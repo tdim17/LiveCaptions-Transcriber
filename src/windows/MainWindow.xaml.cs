@@ -167,13 +167,6 @@ namespace LiveCaptionsTranscriber
             await ToggleMicrophoneAudio();
         }
 
-        private async void MicrophoneAudioMenuItem_Click(
-            object sender,
-            RoutedEventArgs e)
-        {
-            await ToggleMicrophoneAudio();
-        }
-
         private async Task ToggleMicrophoneAudio()
         {
             MicrophoneButton.IsEnabled = false;
@@ -260,8 +253,6 @@ namespace LiveCaptionsTranscriber
                 Transcriber.CurrentRecordingState == models.RecordingState.Starting;
 
             MicrophoneButton.IsEnabled = !isStarting;
-            MicrophoneAudioMenuItem.IsEnabled = !isStarting;
-            MicrophoneAudioMenuItem.IsChecked = microphoneRequested;
             MicrophoneButton.ToolTip = microphoneRequested
                 ? "Microphone audio: On"
                 : "Microphone audio: Off";

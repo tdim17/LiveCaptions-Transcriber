@@ -74,12 +74,6 @@
                             <ui:Button.ContextMenu>
                                 <ContextMenu x:Name="LiveCaptionsSettingsMenu">
                                     <MenuItem
-                                        x:Name="MicrophoneAudioMenuItem"
-                                        Header="Include microphone audio"
-                                        IsCheckable="True"
-                                        Click="MicrophoneAudioMenuItem_Click" />
-                                    <Separator />
-                                    <MenuItem
                                         Header="Caption style..."
                                         Click="CaptionStyleMenuItem_Click" />
                                     <Separator />

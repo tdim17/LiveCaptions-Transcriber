@@ -167,61 +167,67 @@ namespace LiveCaptionsTranscriber.utils
             if (includeMicrophoneAudio == null && filterProfanity == null)
                 return;
 
-            AutomationElement settingsButton = WaitForElementByAId(
-                window,
-                "SettingsButton");
-            InvokeOrExpand(settingsButton);
-
-            AutomationElement preferencesButton = WaitForElementByAId(
-                window,
-                "PreferencesButton");
-            InvokeOrExpand(preferencesButton);
-
-            if (includeMicrophoneAudio != null)
+            try
             {
-                AutomationElement microphoneItem = WaitForElementByAId(
-                    window,
-                    "MicrophoneMenuFlyoutItem");
-                SetToggleState(microphoneItem, includeMicrophoneAudio.Value);
-            }
-
-            if (filterProfanity != null)
-            {
-                // Toggling the first item can close the flyout. Re-open it before
-                // applying a second preference in the same operation.
+                OpenSettingsMenu(window);
                 if (includeMicrophoneAudio != null)
                 {
-                    settingsButton = WaitForElementByAId(window, "SettingsButton");
-                    InvokeOrExpand(settingsButton);
-                    preferencesButton = WaitForElementByAId(window, "PreferencesButton");
-                    InvokeOrExpand(preferencesButton);
+                    // New Windows builds moved the same microphone toggle to Audio source.
+                    AutomationElement microphoneMenu = WaitForElementByAId(
+                        window, "AudioSourceMenuFlyoutSubItem", "PreferencesButton");
+                    InvokeOrExpand(microphoneMenu);
+                    AutomationElement microphoneItem = WaitForElementByAId(
+                        window, "MicrophoneMenuFlyoutItem");
+                    SetToggleState(microphoneItem, includeMicrophoneAudio.Value);
                 }
 
-                AutomationElement profanityItem = WaitForElementByAId(
-                    window,
-                    "ProfanityFilterMenuFlyoutItem");
-                SetToggleState(profanityItem, filterProfanity.Value);
+                if (filterProfanity != null)
+                {
+                    if (includeMicrophoneAudio != null)
+                        OpenSettingsMenu(window);
+                    InvokeOrExpand(WaitForElementByAId(window, "PreferencesButton"));
+                    AutomationElement profanityItem = WaitForElementByAId(
+                        window, "ProfanityFilterMenuFlyoutItem");
+                    SetToggleState(profanityItem, filterProfanity.Value);
+                }
             }
+            finally
+            {
+                try
+                {
+                    HideLiveCaptions(window);
+                }
+                catch (ElementNotAvailableException)
+                {
+                    // Windows has already closed the window and its menu.
+                }
+            }
+        }
 
-            // Keep the Microsoft window hidden after an option is changed.
-            HideLiveCaptions(window);
+        private static void OpenSettingsMenu(AutomationElement window)
+        {
+            if (FindElementByAId(window, "SettingsMenuFlyout") == null)
+                InvokeOrExpand(WaitForElementByAId(window, "SettingsButton"));
         }
 
         private static AutomationElement WaitForElementByAId(
             AutomationElement window,
-            string automationId)
+            params string[] automationIds)
         {
             var stopwatch = Stopwatch.StartNew();
             while (stopwatch.ElapsedMilliseconds < MenuElementTimeoutMilliseconds)
             {
-                AutomationElement? element = FindElementByAId(window, automationId);
-                if (element != null)
-                    return element;
+                foreach (string automationId in automationIds)
+                {
+                    AutomationElement? element = FindElementByAId(window, automationId);
+                    if (element != null)
+                        return element;
+                }
                 Thread.Sleep(25);
             }
 
             throw new InvalidOperationException(
-                $"Windows Live Captions control '{automationId}' was not found.");
+                $"Windows Live Captions control '{string.Join("' or '", automationIds)}' was not found.");
         }
 
         private static void InvokeOrExpand(AutomationElement element)
