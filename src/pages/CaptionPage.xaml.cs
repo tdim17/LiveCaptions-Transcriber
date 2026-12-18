@@ -26,6 +26,7 @@ namespace LiveCaptionsTranscriber
         private int dragSelectionAnchor;
         private readonly DispatcherTimer selectionScrollTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
         private bool rawLogRequested;
+        private bool recordingCommandPending;
         private bool isSearchOpen;
         private bool isSelectionCorrectionOpen;
         private bool replaceMode;
@@ -1081,9 +1082,22 @@ namespace LiveCaptionsTranscriber
 
         private async void StartButton_Click(object sender, RoutedEventArgs e)
         {
+            int? bitrate = RecordMp3CheckBox.IsChecked == true &&
+                Mp3BitrateBox.SelectedItem is ComboBoxItem item &&
+                int.TryParse(item.Tag as string, out int selectedBitrate)
+                    ? selectedBitrate
+                    : null;
             await RunRecordingCommand(
-                () => Transcriber.StartRecording(rawLogRequested),
+                () => Transcriber.StartRecording(rawLogRequested, bitrate),
                 "Unable to start recording");
+        }
+
+        private void Mp3OptionChanged(object sender, RoutedEventArgs e) => RefreshMp3Option();
+
+        private void RefreshMp3Option()
+        {
+            if (Mp3BitrateBox != null)
+                Mp3BitrateBox.IsEnabled = RecordMp3CheckBox.IsEnabled && RecordMp3CheckBox.IsChecked == true;
         }
 
         private async void PauseButton_Click(object sender, RoutedEventArgs e)
@@ -1116,15 +1130,24 @@ namespace LiveCaptionsTranscriber
 
         private async Task RunRecordingCommand(Action command, string errorPrefix)
         {
+            if (recordingCommandPending)
+                return;
+
+            recordingCommandPending = true;
+            RefreshRecordingControls();
             try
             {
                 await Task.Run(command);
             }
             catch (Exception exception)
             {
-                RecordingStatusText.Text = $"{errorPrefix}: {exception.Message}";
+                ownerWindow?.ShowSnackbar(errorPrefix, exception.Message, true);
             }
-            RefreshRecordingControls();
+            finally
+            {
+                recordingCommandPending = false;
+                RefreshRecordingControls();
+            }
         }
 
         private void RecordingStateChanged()
@@ -1161,14 +1184,16 @@ namespace LiveCaptionsTranscriber
             RecordingState state = Transcriber.CurrentRecordingState;
             bool isStarting = state == RecordingState.Starting;
 
-            StartButton.IsEnabled = !isEditing &&
+            StartButton.IsEnabled = !recordingCommandPending && !isEditing &&
                 state is (RecordingState.Ready or RecordingState.Stopped);
-            PauseButton.IsEnabled = !isEditing && state == RecordingState.Recording;
-            ResumeButton.IsEnabled = !isEditing && state == RecordingState.Paused;
-            StopButton.IsEnabled = !isEditing &&
+            PauseButton.IsEnabled = !recordingCommandPending && !isEditing && state == RecordingState.Recording;
+            ResumeButton.IsEnabled = !recordingCommandPending && !isEditing && state == RecordingState.Paused;
+            StopButton.IsEnabled = !recordingCommandPending && !isEditing &&
                 state is (RecordingState.Recording or RecordingState.Paused);
-            bool canToggleRawLog = !isEditing &&
+            bool canToggleRawLog = !recordingCommandPending && !isEditing &&
                 state is (RecordingState.Ready or RecordingState.Stopped);
+            RecordMp3CheckBox.IsEnabled = canToggleRawLog;
+            RefreshMp3Option();
             RawLogButton.IsEnabled = canToggleRawLog;
             RawLogButton.Content = rawLogRequested ? "Raw Log: ON" : "Raw Log: OFF";
             string rawLogStyleKey = rawLogRequested
@@ -1189,7 +1214,7 @@ namespace LiveCaptionsTranscriber
                 state is RecordingState.Paused or RecordingState.Stopped;
             UndoButton.IsEnabled = isEditing && FullTranscription.CanUndo;
             RedoButton.IsEnabled = isEditing && FullTranscription.CanRedo;
-            SaveAsButton.IsEnabled = !isEditing &&
+            SaveAsButton.IsEnabled = !recordingCommandPending && !isEditing &&
                 state is (RecordingState.Recording or RecordingState.Paused);
             ApplyEditButton.Visibility = isEditing
                 ? Visibility.Visible
@@ -1209,11 +1234,12 @@ namespace LiveCaptionsTranscriber
                 RecordingState.Starting => "STARTING",
                 RecordingState.Recording => "●  RECORDING",
                 RecordingState.Paused => "PAUSED",
+                RecordingState.Finishing => "SAVING",
                 RecordingState.Stopped => "FILE SAVED",
                 _ => state.ToString()
             };
             RecordingStatusBanner.ToolTip = state == RecordingState.Paused
-                ? "Live Captions remain active; text is not recorded"
+                ? "Live Captions remain active; the recording is paused"
                 : null;
 
             if (state == RecordingState.Recording)

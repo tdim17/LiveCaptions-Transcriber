@@ -23,6 +23,9 @@ namespace LiveCaptionsTranscriber
         private static readonly object transcriptLock = new();
         private static readonly object recordingStateLock = new();
         private static readonly object liveCaptionsLock = new();
+        private static readonly object recordingCommandsLock = new();
+        private static Mp3Recording? audioRecording;
+        private static string? completedAudioFile;
         private static int recordingState = (int)RecordingState.Ready;
         private static bool? lastConfirmedMicrophoneAudio;
         private static string pausedBaselineSnapshot = string.Empty;
@@ -56,6 +59,7 @@ namespace LiveCaptionsTranscriber
         public static event Action? TranscriptionLogged;
         public static event Action? RecordingStateChanged;
         public static event Action? LiveCaptionsOptionsChanged;
+        public static event Action<string>? AudioRecordingWarning;
 
         static Transcriber()
         {
@@ -443,7 +447,13 @@ namespace LiveCaptionsTranscriber
             }
         }
 
-        public static void StartRecording(bool enableRawCaptionLog = false)
+        public static void StartRecording(bool enableRawCaptionLog = false, int? mp3BitrateKbps = null)
+        {
+            lock (recordingCommandsLock)
+                StartRecordingCore(enableRawCaptionLog, mp3BitrateKbps);
+        }
+
+        private static void StartRecordingCore(bool enableRawCaptionLog, int? mp3BitrateKbps)
         {
             if (!TryChangeState(
                     new[] { RecordingState.Ready, RecordingState.Stopped },
@@ -458,6 +468,12 @@ namespace LiveCaptionsTranscriber
                     RawCaptionRecorder.StopSession();
 
                 AutomationElement preparedWindow = EnsureLiveCaptions();
+                if (mp3BitrateKbps is int bitrate)
+                {
+                    audioRecording = new Mp3Recording(bitrate, () => MicrophoneAudioEnabled == true,
+                        message => AudioRecordingWarning?.Invoke(message));
+                    audioRecording.PrepareSegment(requireAudio: true);
+                }
                 string baselineSnapshot;
                 try
                 {
@@ -469,6 +485,8 @@ namespace LiveCaptionsTranscriber
                     preparedWindow = EnsureLiveCaptions();
                     baselineSnapshot = string.Empty;
                 }
+
+                completedAudioFile = null;
 
                 lock (transcriptLock)
                 {
@@ -489,10 +507,12 @@ namespace LiveCaptionsTranscriber
                     TranscriptFileWriter.Write(formattedText);
                     Window = preparedWindow;
                 }
+                audioRecording?.BeginSegment();
                 ChangeState(RecordingState.Recording);
             }
             catch
             {
+                Interlocked.Exchange(ref audioRecording, null)?.Dispose();
                 RawCaptionRecorder.StopSession();
                 TranscriptFileWriter.EndSession();
                 ChangeState(RecordingState.Ready);
@@ -502,18 +522,32 @@ namespace LiveCaptionsTranscriber
 
         public static void PauseRecording()
         {
+            lock (recordingCommandsLock)
+                PauseRecordingCore();
+        }
+
+        private static void PauseRecordingCore()
+        {
             if (!TryChangeState(
                     new[] { RecordingState.Recording },
                     RecordingState.Paused))
                 throw new InvalidOperationException("Recording is not active.");
 
+            audioRecording?.MarkSegmentEnd();
             string finalSnapshot = CaptureFinalSnapshot();
+            audioRecording?.Pause();
             FreezeCurrentSegment();
             lock (transcriptLock)
                 pausedBaselineSnapshot = finalSnapshot;
         }
 
         public static void ResumeRecording()
+        {
+            lock (recordingCommandsLock)
+                ResumeRecordingCore();
+        }
+
+        private static void ResumeRecordingCore()
         {
             if (!TryChangeState(
                     new[] { RecordingState.Paused },
@@ -523,6 +557,7 @@ namespace LiveCaptionsTranscriber
             try
             {
                 AutomationElement preparedWindow = EnsureLiveCaptions();
+                audioRecording?.PrepareSegment(requireAudio: false);
 
                 string baselineSnapshot;
                 try
@@ -552,10 +587,12 @@ namespace LiveCaptionsTranscriber
                     TranscriptFileWriter.Write(formattedText);
                     Window = preparedWindow;
                 }
+                audioRecording?.BeginSegment();
                 ChangeState(RecordingState.Recording);
             }
             catch
             {
+                audioRecording?.Pause();
                 ChangeState(RecordingState.Paused);
                 throw;
             }
@@ -563,33 +600,85 @@ namespace LiveCaptionsTranscriber
 
         public static void StopRecording()
         {
+            lock (recordingCommandsLock)
+                StopRecordingCore();
+        }
+
+        private static void StopRecordingCore()
+        {
             RecordingState previousState;
             lock (recordingStateLock)
             {
                 previousState = (RecordingState)recordingState;
                 if (previousState is not (RecordingState.Recording or RecordingState.Paused))
                     throw new InvalidOperationException("There is no active recording to stop.");
-                Volatile.Write(ref recordingState, (int)RecordingState.Stopped);
+                Volatile.Write(ref recordingState, (int)RecordingState.Finishing);
             }
-            if (previousState == RecordingState.Recording)
-            {
-                CaptureFinalSnapshot();
-                FreezeCurrentSegment();
-            }
-
-            AppendFinishedBoundary();
-
-            TranscriptFileWriter.EndSession();
-            RawCaptionRecorder.StopSession();
             RecordingStateChanged?.Invoke();
-            LiveCaptionsOptionsChanged?.Invoke();
+            try
+            {
+                audioRecording?.MarkSegmentEnd();
+                if (previousState == RecordingState.Recording)
+                {
+                    CaptureFinalSnapshot();
+                    FreezeCurrentSegment();
+                }
+                audioRecording?.Pause();
+                AppendFinishedBoundary();
+            }
+            finally
+            {
+                TranscriptFileWriter.EndSession();
+                RawCaptionRecorder.StopSession();
+                try { FinishAudioRecording(); }
+                finally
+                {
+                    ChangeState(RecordingState.Stopped);
+                    LiveCaptionsOptionsChanged?.Invoke();
+                }
+            }
         }
 
         public static void StopRecordingAs(string destinationPath)
         {
-            StopRecording();
-            TranscriptFileWriter.MoveCompletedFile(destinationPath);
-            RecordingStateChanged?.Invoke();
+            lock (recordingCommandsLock)
+            {
+                if (!string.Equals(Path.GetExtension(destinationPath), ".txt", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Choose a .txt file for the transcript.");
+
+                StopRecordingCore();
+                string audioTarget = Path.ChangeExtension(Path.GetFullPath(destinationPath), ".mp3");
+                string? audioSource = completedAudioFile;
+                if (audioSource != null &&
+                    !string.Equals(audioSource, audioTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Copy first so a failed rename cannot discard the original audio.
+                    File.Copy(audioSource, audioTarget, overwrite: false);
+                    try { TranscriptFileWriter.MoveCompletedFile(destinationPath); }
+                    catch
+                    {
+                        File.Delete(audioTarget);
+                        throw;
+                    }
+                    completedAudioFile = audioTarget;
+                    File.Delete(audioSource);
+                }
+                else
+                {
+                    TranscriptFileWriter.MoveCompletedFile(destinationPath);
+                }
+                RecordingStateChanged?.Invoke();
+            }
+        }
+
+        private static void FinishAudioRecording()
+        {
+            using Mp3Recording? recording = Interlocked.Exchange(ref audioRecording, null);
+            if (recording == null || TranscriptFileWriter.FilePath is not string transcriptPath)
+                return;
+
+            try { completedAudioFile = recording.Finish(transcriptPath); }
+            catch (Exception error) { AudioRecordingWarning?.Invoke(error.Message); }
         }
 
         public static void ToggleMicrophoneAudio()
@@ -632,16 +721,13 @@ namespace LiveCaptionsTranscriber
                 return;
 
             Volatile.Write(ref stopping, 1);
-            RecordingState shutdownState = CurrentRecordingState;
-            if (shutdownState == RecordingState.Recording)
+            lock (recordingCommandsLock)
             {
-                CaptureFinalSnapshot();
-                FreezeCurrentSegment();
+                if (CurrentRecordingState is RecordingState.Recording or RecordingState.Paused)
+                    StopRecordingCore();
+                else
+                    FinishAudioRecording();
             }
-            if (shutdownState is RecordingState.Recording or RecordingState.Paused)
-                AppendFinishedBoundary();
-            TranscriptFileWriter.EndSession();
-            RawCaptionRecorder.StopSession();
 
             while (pendingTextQueue.TryDequeue(out string? text))
             {

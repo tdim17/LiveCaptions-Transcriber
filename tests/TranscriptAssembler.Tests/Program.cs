@@ -14,6 +14,36 @@ static void AssertTrue(bool value, string name)
         throw new InvalidOperationException($"{name} failed.");
 }
 
+static void AudioMixerKeepsOnlyRecordedFrames()
+{
+    using var audio = new MemoryStream();
+    var first = new AudioSegmentMixer(10);
+    first.Add(9, new short[] { 99, 99, 10, 20, 20, 30 }, isMicrophone: false);
+    first.Add(11, new short[] { 5, 7, 8, 9, 99, 99 }, isMicrophone: true);
+    first.WriteThrough(audio, 13);
+
+    var resumed = new AudioSegmentMixer(100);
+    resumed.Add(101, new short[] { short.MaxValue, short.MinValue }, isMicrophone: false);
+    resumed.Add(101, new short[] { 50, -50 }, isMicrophone: true);
+    resumed.WriteThrough(audio, 102);
+
+    audio.Position = 0;
+    using var reader = new BinaryReader(audio);
+    short[] expected = { 10, 20, 25, 37, 8, 9, 0, 0, short.MaxValue, short.MinValue };
+    AssertTrue(audio.Length == expected.Length * sizeof(short), "audio length excludes paused interval");
+    foreach (short sample in expected)
+        AssertTrue(reader.ReadInt16() == sample, "overlapping stereo, silence, and clipping");
+
+    var next = new AudioSegmentMixer(0);
+    using var buffered = new MemoryStream();
+    next.Add(0, new short[] { 1, 2, 3, 4 }, isMicrophone: false);
+    next.WriteThrough(buffered, 1);
+    next.Add(1, new short[] { 99, 99, 5, 6 }, isMicrophone: false);
+    next.WriteThrough(buffered, 3);
+    AssertTrue(buffered.ToArray().SequenceEqual(new byte[] { 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0 }),
+        "overlapping packets from one endpoint are not mixed twice");
+}
+
 static void WheelScrollsOneLinePerDetentInEitherDirection()
 {
     var wheel = new WheelLineAccumulator();
@@ -512,6 +542,7 @@ static void VocabularyRuleCanStartAfterExistingText()
         nameof(VocabularyRuleCanStartAfterExistingText));
 }
 
+AudioMixerKeepsOnlyRecordedFrames();
 WheelScrollsOneLinePerDetentInEitherDirection();
 TranscriptPositionsStayAtTheEditedFragment();
 TemporaryPeriodsAreReplaced();

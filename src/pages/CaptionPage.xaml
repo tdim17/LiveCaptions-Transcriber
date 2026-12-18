@@ -191,6 +191,21 @@
                         ToolTipService.ShowOnDisabled="True"
                         ToolTip="Record raw Live Captions snapshots for this session" />
                 </StackPanel>
+                <StackPanel Margin="0,6,0,0" HorizontalAlignment="Center" Orientation="Horizontal">
+                    <CheckBox x:Name="RecordMp3CheckBox" Content="Record MP3"
+                              VerticalAlignment="Center"
+                              Checked="Mp3OptionChanged" Unchecked="Mp3OptionChanged"
+                              ToolTip="Save system audio and include the microphone when Mic is on" />
+                    <ComboBox x:Name="Mp3BitrateBox" Margin="8,0,0,0" MinWidth="92"
+                              SelectedIndex="2" IsEnabled="False"
+                              AutomationProperties.Name="MP3 bitrate"
+                              ToolTip="MP3 bitrate">
+                        <ComboBoxItem Content="64 kbps" Tag="64" />
+                        <ComboBoxItem Content="96 kbps" Tag="96" />
+                        <ComboBoxItem Content="128 kbps" Tag="128" />
+                        <ComboBoxItem Content="192 kbps" Tag="192" />
+                    </ComboBox>
+                </StackPanel>
                 <Border
                     x:Name="RecordingStatusBanner"
                     Margin="0,8,0,0"

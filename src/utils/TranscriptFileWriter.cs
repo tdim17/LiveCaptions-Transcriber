@@ -30,7 +30,7 @@ namespace LiveCaptionsTranscriber.utils
                     AppPaths.TranscriptsDirectory,
                     $"{timestamp}_transcript.txt");
                 int suffix = 2;
-                while (File.Exists(candidate))
+                while (File.Exists(candidate) || File.Exists(Path.ChangeExtension(candidate, ".mp3")))
                 {
                     candidate = Path.Combine(
                         AppPaths.TranscriptsDirectory,

@@ -6,6 +6,7 @@ namespace LiveCaptionsTranscriber.models
         Starting,
         Recording,
         Paused,
-        Stopped
+        Stopped,
+        Finishing
     }
 }

@@ -57,6 +57,7 @@ namespace LiveCaptionsTranscriber
 
                 Transcriber.LiveCaptionsOptionsChanged += LiveCaptionsOptionsChanged;
                 Transcriber.RecordingStateChanged += LiveCaptionsOptionsChanged;
+                Transcriber.AudioRecordingWarning += AudioRecordingWarning;
                 RefreshLiveCaptionsOptions();
                 microphoneStateTimer.Start();
             };
@@ -65,6 +66,7 @@ namespace LiveCaptionsTranscriber
             {
                 Transcriber.LiveCaptionsOptionsChanged -= LiveCaptionsOptionsChanged;
                 Transcriber.RecordingStateChanged -= LiveCaptionsOptionsChanged;
+                Transcriber.AudioRecordingWarning -= AudioRecordingWarning;
                 microphoneStateTimer.Stop();
                 editorNoticeTimer.Stop();
                 windowClosing.Cancel();
@@ -321,6 +323,9 @@ namespace LiveCaptionsTranscriber
         {
             Dispatcher.BeginInvoke(new Action(RefreshLiveCaptionsOptions));
         }
+
+        private void AudioRecordingWarning(string message) =>
+            Dispatcher.BeginInvoke(new Action(() => ShowSnackbar("MP3 recording", message, true)));
 
         private void RefreshLiveCaptionsOptions() =>
             RefreshLiveCaptionsOptions(Transcriber.MicrophoneAudioEnabled);

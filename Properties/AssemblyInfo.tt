@@ -11,8 +11,8 @@ using System.Reflection;
 
 <#
     int major = 1;
-    int minor = 8;
-    int build = 8;
+    int minor = 9;
+    int build = 0;
     int revision = 0;
 #>
 
