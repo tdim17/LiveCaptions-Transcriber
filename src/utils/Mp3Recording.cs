@@ -21,13 +21,29 @@ internal sealed class Mp3Recording : IDisposable
     private readonly FileStream pcm;
     private readonly string pcmPath;
     private readonly int bitrate;
-    private AudioClient? systemAudio;
-    private AudioClient? microphone;
+    private CaptureInput? systemAudio;
+    private CaptureInput? microphone;
     private AudioSegmentMixer? segment;
     private bool microphoneRequested;
     private string? captureError;
     private bool keepPcm;
     private long? segmentEnd;
+
+    private sealed class CaptureInput(AudioClient client, int deviceRate)
+    {
+        public AudioClient Client { get; } = client;
+        public AudioPacketTimeline Timeline { get; } = new(deviceRate, SampleRate);
+        public long LastReadFrame { get; set; }
+
+        public long LimitWrite(long limit, long now)
+        {
+            // Let a live device catch up if its clock runs slower than the wall clock.
+            // A quiet loopback can stop sending packets altogether.
+            return now - LastReadFrame < BufferedFrames && Timeline.EndFrame is long end
+                ? Math.Min(limit, end)
+                : limit;
+        }
+    }
 
     public Mp3Recording(int bitrateKbps, Func<bool> microphoneEnabled, Action<string> reportError)
     {
@@ -140,7 +156,10 @@ internal sealed class Mp3Recording : IDisposable
                 DrainInputs(long.MaxValue);
                 if (segmentEnd == null)
                     UpdateMicrophone();
-                WriteSegmentThrough(Math.Min(now - BufferedFrames, segmentEnd ?? long.MaxValue));
+                long through = Math.Min(now - BufferedFrames, segmentEnd ?? long.MaxValue);
+                through = systemAudio?.LimitWrite(through, now) ?? through;
+                through = microphone?.LimitWrite(through, now) ?? through;
+                WriteSegmentThrough(through);
             }
         }
     }
@@ -167,20 +186,21 @@ internal sealed class Mp3Recording : IDisposable
         }
     }
 
-    private static AudioClient OpenInput(DataFlow flow)
+    private static CaptureInput OpenInput(DataFlow flow)
     {
         using var devices = new MMDeviceEnumerator();
         using MMDevice device = devices.GetDefaultAudioEndpoint(flow, Role.Console);
         AudioClient client = device.AudioClient;
         try
         {
+            int deviceRate = client.MixFormat.SampleRate;
             var flags = AudioClientStreamFlags.AutoConvertPcm | AudioClientStreamFlags.SrcDefaultQuality;
             if (flow == DataFlow.Render)
                 flags |= AudioClientStreamFlags.Loopback;
             client.Initialize(AudioClientShareMode.Shared, flags, 2_000_000, 0, Format, Guid.Empty);
             _ = client.AudioCaptureClient;
             client.Start();
-            return client;
+            return new CaptureInput(client, deviceRate);
         }
         catch
         {
@@ -195,29 +215,37 @@ internal sealed class Mp3Recording : IDisposable
         Drain(ref microphone, isMicrophone: true, endFrame);
     }
 
-    private void Drain(ref AudioClient? input, bool isMicrophone, long endFrame)
+    private void Drain(ref CaptureInput? input, bool isMicrophone, long endFrame)
     {
-        if (input == null)
+        if (input is not CaptureInput active)
             return;
 
         try
         {
-            AudioCaptureClient capture = input.AudioCaptureClient;
+            AudioCaptureClient capture = active.Client.AudioCaptureClient;
             while (capture.GetNextPacketSize() > 0)
             {
-                IntPtr data = capture.GetBuffer(out int count, out AudioClientBufferFlags flags, out _, out long position);
+                IntPtr data = capture.GetBuffer(out int count, out AudioClientBufferFlags flags,
+                    out long deviceFrame, out long position);
                 if (count == 0)
                     break;
                 try
                 {
-                    if ((flags & AudioClientBufferFlags.DataDiscontinuity) != 0)
+                    bool discontinuity = (flags & AudioClientBufferFlags.DataDiscontinuity) != 0;
+                    if (discontinuity)
                         Debug.WriteLine("WASAPI reported a discontinuity in the audio stream.");
+                    long observedFrame = CurrentFrame();
+                    bool afterIdle = active.LastReadFrame != 0 &&
+                        observedFrame - active.LastReadFrame >= BufferedFrames;
+                    active.LastReadFrame = observedFrame;
+                    long? clockFrame = position > 0 && (flags & AudioClientBufferFlags.TimestampError) == 0
+                        ? (long)Math.Round(position * (SampleRate / (double)TimeSpan.TicksPerSecond))
+                        : null;
+                    long frame = active.Timeline.Place(deviceFrame, count, clockFrame,
+                        observedFrame, discontinuity, afterIdle);
                     if ((flags & AudioClientBufferFlags.Silent) != 0)
                         continue;
 
-                    long frame = position > 0 && (flags & AudioClientBufferFlags.TimestampError) == 0
-                        ? (long)Math.Round(position * (SampleRate / (double)TimeSpan.TicksPerSecond))
-                        : CurrentFrame() - count;
                     // At a boundary, keep only frames from the selected interval.
                     int frames = (int)Math.Clamp(endFrame - frame, 0, count);
                     if (frames > 0)
@@ -269,9 +297,9 @@ internal sealed class Mp3Recording : IDisposable
         CloseInput(ref systemAudio);
     }
 
-    private static void CloseInput(ref AudioClient? input)
+    private static void CloseInput(ref CaptureInput? input)
     {
-        AudioClient? client = input;
+        AudioClient? client = input?.Client;
         input = null;
         if (client == null)
             return;

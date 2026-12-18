@@ -44,6 +44,61 @@ static void AudioMixerKeepsOnlyRecordedFrames()
         "overlapping packets from one endpoint are not mixed twice");
 }
 
+static void AudioPacketsFollowDeviceFrames()
+{
+    var stereo = new AudioPacketTimeline(48000, 44100);
+    AssertTrue(stereo.Place(4800, 441, 1000, 1300, false) == 1000, "first packet sets the clock anchor");
+    AssertTrue(stereo.Place(5280, 441, 1444, 1800, false) == 1441, "late clock reading inserts no samples");
+    AssertTrue(stereo.Place(5760, 441, 1875, 2200, false) == 1882, "early clock reading discards no samples");
+    AssertTrue(stereo.Place(6240, 441, null, 2600, false) == 2323, "missing timestamp follows device position");
+    AssertTrue(stereo.Place(7200, 441, 3220, 3500, true) == 3205, "actual device gap remains a gap");
+    AssertTrue(stereo.Place(0, 441, 4000, 4300, true) == 4000, "device counter reset uses the clock");
+    AssertTrue(stereo.Place(480, 441, 9900, 10200, true, afterIdle: true) == 9900,
+        "loopback can restart after silence with a stale device counter");
+
+    var convertedPosition = new AudioPacketTimeline(48000, 44100);
+    AssertTrue(convertedPosition.Place(0, 441, 0, 441, false) == 0, "converted counter start");
+    AssertTrue(convertedPosition.Place(441, 441, 440, 900, false) == 441, "detects a counter in output frames");
+    AssertTrue(convertedPosition.Place(882, 441, 885, 1400, false) == 882, "converted counter does not drift");
+
+    var oneSampleGap = new AudioPacketTimeline(44100, 44100);
+    oneSampleGap.Place(0, 441, 0, 441, false);
+    AssertTrue(oneSampleGap.Place(442, 441, 441, 1000, true) == 442, "exact one-frame gap is preserved");
+
+    var rounded = new AudioPacketTimeline(48000, 44100);
+    rounded.Place(0, 440, 0, 441, false);
+    AssertTrue(rounded.Place(480, 441, 443, 900, false) == 440, "rounded conversion keeps samples contiguous");
+    AssertTrue(rounded.Place(961, 441, 882, 1400, true) == 882, "reported gap is counted once after rounding");
+    AssertTrue(rounded.Place(1441, 441, 1322, 1840, false) == 1323, "timeline resumes after reported gap");
+}
+
+static void AudioSourcesStayAlignedAcrossPauseAndResume()
+{
+    using var audio = new MemoryStream();
+    var first = new AudioSegmentMixer(100);
+    var system = new AudioPacketTimeline(48000, 44100);
+    var microphone = new AudioPacketTimeline(48000, 44100);
+    first.Add(system.Place(0, 2, 99, 105, false), new short[] { 90, 90, 10, 10 }, false);
+    first.Add(system.Place(2, 2, 103, 107, false), new short[] { 11, 11, 12, 12 }, false);
+    first.Add(microphone.Place(0, 2, 101, 106, false), new short[] { 20, 20, 21, 21 }, true);
+    first.Add(microphone.Place(2, 2, 105, 109, false), new short[] { 99, 99, 99, 99 }, true);
+    first.WriteThrough(audio, 103);
+
+    var second = new AudioSegmentMixer(1000);
+    system = new AudioPacketTimeline(48000, 44100);
+    microphone = new AudioPacketTimeline(48000, 44100);
+    second.Add(system.Place(0, 2, 999, 1005, false), new short[] { 90, 90, 40, 40 }, false);
+    second.Add(microphone.Place(0, 2, 1000, 1005, false), new short[] { 50, 50, 51, 51 }, true);
+    second.WriteThrough(audio, 1002);
+
+    audio.Position = 0;
+    using var binary = new BinaryReader(audio);
+    short[] expected = { 10, 10, 31, 31, 33, 33, 90, 90, 51, 51 };
+    AssertTrue(audio.Length == expected.Length * sizeof(short), "pause excluded from mixed recording");
+    foreach (short sample in expected)
+        AssertTrue(binary.ReadInt16() == sample, "first and resumed packets preserve their boundaries");
+}
+
 static void WheelScrollsOneLinePerDetentInEitherDirection()
 {
     var wheel = new WheelLineAccumulator();
@@ -543,6 +598,8 @@ static void VocabularyRuleCanStartAfterExistingText()
 }
 
 AudioMixerKeepsOnlyRecordedFrames();
+AudioPacketsFollowDeviceFrames();
+AudioSourcesStayAlignedAcrossPauseAndResume();
 WheelScrollsOneLinePerDetentInEitherDirection();
 TranscriptPositionsStayAtTheEditedFragment();
 TemporaryPeriodsAreReplaced();
