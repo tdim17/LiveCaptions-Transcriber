@@ -47,7 +47,6 @@ namespace LiveCaptionsTranscriber
 
             this.LiveCaptionPreviewText.Foreground = ColorList[Transcriber.Setting.OverlayWindow.FontColor];
             this.BorderBackground.Background = ColorList[Transcriber.Setting.OverlayWindow.BackgroundColor];
-            this.BorderBackground.Opacity = Transcriber.Setting.OverlayWindow.Opacity;
 
             ApplyFontSize();
             ApplyBackgroundOpacity();
@@ -323,7 +322,6 @@ namespace LiveCaptionsTranscriber
                 Transcriber.Setting.OverlayWindow.BackgroundColor = 1;
             BorderBackground.Background = ColorList[Transcriber.Setting.OverlayWindow.BackgroundColor];
 
-            BorderBackground.Opacity = Transcriber.Setting.OverlayWindow.Opacity;
             ApplyBackgroundOpacity();
         }
 

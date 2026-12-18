@@ -14,7 +14,6 @@
     Background="Transparent"
     ExtendsContentIntoTitleBar="True"
     LocationChanged="MainWindow_LocationChanged"
-    PreviewMouseMove="MainWindow_PreviewMouseMove"
     ResizeMode="CanResizeWithGrip"
     SizeChanged="MainWindow_SizeChanged"
     Topmost="True"
@@ -38,12 +37,11 @@
                 PreviewMouseLeftButtonDown="MainTitleBar_PreviewMouseLeftButtonDown"
                 ShowMaximize="False">
                 <ui:TitleBar.Header>
-                    <ui:TextBlock
-                        Padding="15,0,0,0"
-                        VerticalAlignment="Center"
-                        Cursor="Arrow"
-                        Focusable="False"
-                        IsHitTestVisible="False">LiveCaptions Transcriber</ui:TextBlock>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <ui:TextBlock Padding="15,0,0,0" Focusable="False">LiveCaptions Transcriber</ui:TextBlock>
+                        <TextBlock x:Name="EditorNotice" Margin="12,0,0,0" MaxWidth="120"
+                                   VerticalAlignment="Center" FontSize="11" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </ui:TitleBar.Header>
                 <ui:TitleBar.TrailingContent>
                     <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
@@ -140,13 +138,21 @@
                         TargetPageType="{x:Type local:DiagnosticsPage}" />
                 </ui:NavigationView.MenuItems>
             </ui:NavigationView>
-            <Border
-                Grid.Row="0"
-                Height="5"
-                VerticalAlignment="Top"
-                Background="Transparent"
-                Cursor="SizeNS"
-                PreviewMouseLeftButtonDown="TopResizeBorder_MouseLeftButtonDown" />
+            <ui:Button x:Name="JumpToEndButton"
+                       Grid.Row="1"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Bottom"
+                       Margin="6,0,0,6"
+                       Width="35" Height="35" Padding="0"
+                       Appearance="Transparent"
+                       Visibility="Collapsed"
+                       Click="JumpToEndButton_Click"
+                       AutomationProperties.Name="Jump to End"
+                       ToolTip="Jump to End">
+                <Path Data="M3,10 L8,15 L13,10 M8,2 L8,15 M2,17 L14,17"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </ui:Button>
         </Grid>
         <ui:SnackbarPresenter x:Name="SnackbarHost" Grid.Row="0" />
         <ContentPresenter

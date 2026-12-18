@@ -65,7 +65,7 @@ namespace LiveCaptionsTranscriber.models
         private int fontBold = 1;
         private int fontShadow = 1;
         private int backgroundColor = 8;
-        private byte opacity = 150;
+        private byte opacity = 250;
         private int historyMax = 1;
         private bool showOnStartup = false;
 

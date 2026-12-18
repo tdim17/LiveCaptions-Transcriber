@@ -238,6 +238,72 @@ namespace LiveCaptionsTranscriber.utils
             WindowsAPI.SetWindowLong(handle, WindowsAPI.GWL_EXSTYLE, style | WindowsAPI.WS_EX_TOOLWINDOW);
         }
 
+        public static void HideAfterSettingsClose(nint handle, CancellationToken token)
+        {
+            WindowsAPI.GetWindowThreadProcessId(handle, out int processId);
+            if (processId == 0)
+                return;
+
+            try
+            {
+                AutomationElement window = AutomationElement.FromHandle(handle);
+                bool seenMenu = false;
+                var absent = Stopwatch.StartNew();
+                while (!token.IsCancellationRequested && WindowsAPI.IsWindow(handle) && !WindowsAPI.IsIconic(handle))
+                {
+                    if (IsSettingsMenuVisible(window, processId, handle))
+                    {
+                        seenMenu = true;
+                        absent.Restart();
+                    }
+                    else if (absent.ElapsedMilliseconds >= (seenMenu ? 250 : MenuElementTimeoutMilliseconds))
+                    {
+                        break;
+                    }
+
+                    if (token.WaitHandle.WaitOne(75))
+                        break;
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // Windows closed the captions UI while the menu was open.
+            }
+            finally
+            {
+                WindowsAPI.GetWindowThreadProcessId(handle, out int currentProcessId);
+                if (currentProcessId == processId && WindowsAPI.IsWindow(handle) && !WindowsAPI.IsIconic(handle))
+                    HideSettingsWindow(handle);
+            }
+        }
+
+        private static bool IsSettingsMenuVisible(AutomationElement window, int processId, nint handle)
+        {
+            if (FindVisibleMenuElement(window, "SettingsMenuFlyout") != null)
+                return true;
+
+            var visibleMenu = new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Menu),
+                new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+            if (window.FindFirst(TreeScope.Descendants, visibleMenu) != null)
+                return true;
+
+            foreach (nint popupHandle in GetVisiblePopupHandles(processId, handle))
+            {
+                try
+                {
+                    if (AutomationElement.FromHandle(popupHandle)
+                        .FindFirst(TreeScope.Element | TreeScope.Descendants, visibleMenu) != null)
+                        return true;
+                }
+                catch (Exception error) when (error is ElementNotAvailableException or ArgumentException)
+                {
+                    // A submenu may close between enumeration and inspection.
+                }
+            }
+            return false;
+        }
+
         private static bool SpinWaitFor(Func<bool> condition)
         {
             var stopwatch = Stopwatch.StartNew();

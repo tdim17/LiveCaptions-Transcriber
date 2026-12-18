@@ -23,7 +23,10 @@ namespace LiveCaptionsTranscriber
         private bool? displayedMicrophoneState;
         private bool microphoneCommandPending;
         private bool nativeSettingsPending;
-        private nint nativeSettingsWindow;
+        private readonly CancellationTokenSource windowClosing = new();
+        private CaptionPage? jumpToEndPage;
+        private readonly DispatcherTimer editorNoticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+        private WindowsAPI.WindowSubclass? resizeSubclass;
 
         public MainWindow()
         {
@@ -33,6 +36,11 @@ namespace LiveCaptionsTranscriber
             ScrollDiagnosticLog.SetEnabled(SaveDiagnosticLogMenuItem.IsChecked);
             AddHandler(Mouse.PreviewMouseDownEvent,
                 new MouseButtonEventHandler(LogWindowMouseDown), handledEventsToo: true);
+            editorNoticeTimer.Tick += (_, _) =>
+            {
+                editorNoticeTimer.Stop();
+                EditorNotice.Text = string.Empty;
+            };
 
             Loaded += (s, e) =>
             {
@@ -58,6 +66,8 @@ namespace LiveCaptionsTranscriber
                 Transcriber.LiveCaptionsOptionsChanged -= LiveCaptionsOptionsChanged;
                 Transcriber.RecordingStateChanged -= LiveCaptionsOptionsChanged;
                 microphoneStateTimer.Stop();
+                editorNoticeTimer.Stop();
+                windowClosing.Cancel();
             };
 
             microphoneStateTimer.Tick += (_, _) =>
@@ -87,12 +97,16 @@ namespace LiveCaptionsTranscriber
         {
             base.OnSourceInitialized(e);
             if (PresentationSource.FromVisual(this) is HwndSource source)
+            {
                 source.AddHook(LogNativeWheel);
+                resizeSubclass = TopResizeHitTest;
+                if (!WindowsAPI.SetWindowSubclass(source.Handle, resizeSubclass, 1, 0))
+                    resizeSubclass = null;
+            }
         }
 
         protected override void OnActivated(EventArgs e)
         {
-            CloseNativeSettings();
             if (ScrollDiagnosticLog.Enabled)
                 ScrollDiagnosticLog.Record($"window-activated state={WindowState}");
             base.OnActivated(e);
@@ -145,54 +159,27 @@ namespace LiveCaptionsTranscriber
             CaptionPage.Instance?.PrepareForWindowDrag();
         }
 
-        private void TopResizeBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private nint TopResizeHitTest(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
         {
-            if (WindowState != WindowState.Normal ||
-                ResizeMode is not (ResizeMode.CanResize or ResizeMode.CanResizeWithGrip))
-                return;
+            const uint nonClientHitTest = 0x0084;
+            const uint nonClientDestroy = 0x0082;
+            if (message == nonClientDestroy && resizeSubclass != null)
+                WindowsAPI.RemoveWindowSubclass(hwnd, resizeSubclass, id);
 
-            const uint nonClientLeftButtonDown = 0x00A1;
-            const int topResizeHit = 12;
-            Point screenPoint = PointToScreen(e.GetPosition(this));
-            int packedPosition = unchecked(((int)screenPoint.X & 0xFFFF) | ((int)screenPoint.Y << 16));
-            e.Handled = true;
-            CaptionPage.Instance?.PrepareForWindowDrag();
-            WindowsAPI.ReleaseCapture();
-            WindowsAPI.SendMessage(new WindowInteropHelper(this).Handle,
-                nonClientLeftButtonDown, topResizeHit, packedPosition);
-        }
-
-        private void MainWindow_PreviewMouseMove(object sender, MouseEventArgs e)
-        {
-            if (e.LeftButton != MouseButtonState.Pressed ||
-                CaptionPage.Instance?.HasTranscriptMouseCapture() != true)
-                return;
-
-            if (CaptionPage.Instance.IsPointerInsideTranscript())
-                return;
-
-            Point position = e.GetPosition(this);
-            CaptionPage.Instance.PrepareForWindowDrag();
-            if (position.Y < 0 || position.Y > MainTitleBar.ActualHeight)
+            if (message == nonClientHitTest && WindowState == WindowState.Normal &&
+                ResizeMode is (ResizeMode.CanResize or ResizeMode.CanResizeWithGrip) &&
+                WindowsAPI.GetWindowRect(hwnd, out RECT rect))
             {
-                e.Handled = true;
-                return;
+                int packedPoint = unchecked((int)lParam.ToInt64());
+                int x = unchecked((short)packedPoint);
+                int y = (short)(packedPoint >> 16);
+                double scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleY;
+                int edge = Math.Max(1, (int)Math.Ceiling(6 * scale));
+                if (y >= rect.Top && y < rect.Top + edge && x >= rect.Left && x < rect.Right)
+                    return x < rect.Left + edge ? 13 : x >= rect.Right - edge ? 14 : 12;
             }
 
-            Mouse.OverrideCursor = Cursors.Arrow;
-            try
-            {
-                DragMove();
-                e.Handled = true;
-            }
-            catch (InvalidOperationException)
-            {
-                // The mouse button may have been released between events.
-            }
-            finally
-            {
-                Mouse.OverrideCursor = null;
-            }
+            return WindowsAPI.DefSubclassProc(hwnd, message, wParam, lParam);
         }
 
         private async void MicrophoneButton_Click(object sender, RoutedEventArgs e)
@@ -233,7 +220,11 @@ namespace LiveCaptionsTranscriber
             nativeSettingsPending = true;
             try
             {
-                nativeSettingsWindow = await Task.Run(Transcriber.OpenNativeSettings);
+                await Task.Run(() =>
+                {
+                    nint handle = Transcriber.OpenNativeSettings();
+                    LiveCaptionsHandler.HideAfterSettingsClose(handle, windowClosing.Token);
+                });
             }
             catch (Exception error)
             {
@@ -245,13 +236,31 @@ namespace LiveCaptionsTranscriber
             }
         }
 
-        private void CloseNativeSettings()
+        internal void SetJumpToEnd(CaptionPage page)
         {
-            if (nativeSettingsWindow == 0)
-                return;
+            if (page.IsLoaded)
+            {
+                jumpToEndPage = page;
+                JumpToEndButton.Visibility = Visibility.Visible;
+                JumpToEndButton.IsEnabled = page.CanJumpToEnd;
+            }
+        }
 
-            LiveCaptionsHandler.HideSettingsWindow(nativeSettingsWindow);
-            nativeSettingsWindow = 0;
+        internal void ClearJumpToEnd(CaptionPage page)
+        {
+            if (jumpToEndPage != page)
+                return;
+            jumpToEndPage = null;
+            JumpToEndButton.Visibility = Visibility.Collapsed;
+        }
+
+        private void JumpToEndButton_Click(object sender, RoutedEventArgs e) => jumpToEndPage?.JumpToEnd();
+
+        internal void ShowEditorNotice(string message)
+        {
+            editorNoticeTimer.Stop();
+            EditorNotice.Text = message;
+            editorNoticeTimer.Start();
         }
 
         private void LiveCaptionsSettingsButton_Click(
@@ -370,7 +379,6 @@ namespace LiveCaptionsTranscriber
             }
 
             OverlayWindow = new OverlayWindow();
-            OverlayWindow.Activated += (_, _) => CloseNativeSettings();
             OverlayWindow.SizeChanged +=
                 (s, e) => WindowHandler.SaveState(OverlayWindow, Transcriber.Setting);
             OverlayWindow.LocationChanged +=

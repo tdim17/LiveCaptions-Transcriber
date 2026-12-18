@@ -30,10 +30,19 @@ namespace LiveCaptionsTranscriber.utils
         public static extern bool IsIconic(nint hWnd);
 
         [DllImport("user32.dll")]
-        public static extern bool ReleaseCapture();
+        public static extern bool IsWindow(nint hWnd);
 
-        [DllImport("user32.dll")]
-        public static extern nint SendMessage(nint hWnd, uint message, nint wParam, nint lParam);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        public delegate nint WindowSubclass(nint hWnd, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+        [DllImport("comctl32.dll")]
+        public static extern bool SetWindowSubclass(nint hWnd, WindowSubclass callback, nuint id, nuint data);
+
+        [DllImport("comctl32.dll")]
+        public static extern bool RemoveWindowSubclass(nint hWnd, WindowSubclass callback, nuint id);
+
+        [DllImport("comctl32.dll")]
+        public static extern nint DefSubclassProc(nint hWnd, uint message, nint wParam, nint lParam);
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int GetWindowLong(nint hWnd, int nIndex);

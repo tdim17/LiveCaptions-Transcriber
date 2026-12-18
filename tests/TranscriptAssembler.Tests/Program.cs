@@ -29,6 +29,24 @@ static void WheelScrollsOneLinePerDetentInEitherDirection()
     AssertTrue(wheel.Add(6) == 0, "partial motion is cleared when input state changes");
 }
 
+static void TranscriptPositionsStayAtTheEditedFragment()
+{
+    const string beforeDeletion = "Before remove this. After";
+    const string afterDeletion = "Before After";
+    AssertTrue(TranscriptCorrectionService.MapChangedPosition(beforeDeletion, afterDeletion, 12) == 7,
+        "a caret inside deleted content moves to the deletion point");
+    AssertTrue(TranscriptCorrectionService.MapChangedPosition(beforeDeletion, afterDeletion, 22) == 9,
+        "a character after the deletion keeps its relative position");
+    AssertTrue(TranscriptCorrectionService.MapChangedPosition("First line", "First line\nNext line", 10) == 10,
+        "appended captions keep the anchor at the original position");
+
+    const string beforeReplaceAll = "Wrong term. wrong term again. Wrong term.";
+    AssertTrue(TranscriptCorrectionService.MapReplacementPosition(beforeReplaceAll, "wrong term", "right", 18) == 12,
+        "an anchor inside the second match is clamped to that replacement");
+    AssertTrue(TranscriptCorrectionService.MapReplacementPosition(beforeReplaceAll, "wrong term", "right", 23) == 13,
+        "an anchor after two matches follows both replacements");
+}
+
 static void EditedFrozenTextSurvivesResume()
 {
     var document = new TranscriptSessionDocument();
@@ -495,6 +513,7 @@ static void VocabularyRuleCanStartAfterExistingText()
 }
 
 WheelScrollsOneLinePerDetentInEitherDirection();
+TranscriptPositionsStayAtTheEditedFragment();
 TemporaryPeriodsAreReplaced();
 RollingWindowKeepsDroppedHistory();
 RepeatedLeadingWordDoesNotDropRolledSentence();

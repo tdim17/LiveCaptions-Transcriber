@@ -23,6 +23,8 @@ namespace LiveCaptionsTranscriber
         private bool isEditing;
         private bool isApplyingTranscriptView;
         private bool transcriptPointerDown;
+        private int dragSelectionAnchor;
+        private readonly DispatcherTimer selectionScrollTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
         private bool rawLogRequested;
         private bool isSearchOpen;
         private bool isSelectionCorrectionOpen;
@@ -32,6 +34,7 @@ namespace LiveCaptionsTranscriber
         private double? wheelOffset;
         private int currentSearchMatch = -1;
         private string editOriginalText = string.Empty;
+        private TranscriptPosition editOriginalPosition;
         private string selectionAnchorDocument = string.Empty;
         private int correctionSelectionStart = -1;
         private int correctionSelectionLength;
@@ -50,6 +53,7 @@ namespace LiveCaptionsTranscriber
                     FullTranscription_CopyCanExecute));
             PreviewMouseDown += CaptionPage_PreviewMouseDown;
             PreviewKeyDown += CaptionPage_PreviewKeyDown;
+            selectionScrollTimer.Tick += ScrollWhileSelecting;
             TranscriptionScrollViewer.AddHandler(Mouse.MouseWheelEvent,
                 new MouseWheelEventHandler(LogTranscriptMouseWheel), handledEventsToo: true);
             TranscriptionScrollViewer.AddHandler(ScrollViewer.ScrollChangedEvent,
@@ -75,10 +79,12 @@ namespace LiveCaptionsTranscriber
             };
             Unloaded += (s, e) =>
             {
+                EndSelectionDrag();
                 Transcriber.Caption.PropertyChanged -= TranslatedChanged;
                 Transcriber.RecordingStateChanged -= RecordingStateChanged;
                 if (ownerWindow != null)
                 {
+                    ownerWindow.ClearJumpToEnd(this);
                     ownerWindow.RootNavigation.SizeChanged -= RootNavigation_SizeChanged;
                     ownerWindow.Deactivated -= OwnerWindow_Deactivated;
                     ownerWindow.Activated -= ResetWheelInput;
@@ -98,7 +104,12 @@ namespace LiveCaptionsTranscriber
                 Interlocked.Exchange(ref transcriptRefreshPending, 0);
                 string latest = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
                 if (transcriptViewBuffer.Receive(latest) && !isEditing)
-                    ApplyTranscriptView(latest, scrollToBottom: true);
+                {
+                    if (IsTranscriptAtBottom() && Transcriber.CurrentRecordingState == RecordingState.Recording)
+                        ApplyTranscriptView(latest, scrollToBottom: true);
+                    else
+                        ApplyTranscriptViewPreservingPosition(latest);
+                }
             }), DispatcherPriority.Background);
         }
 
@@ -149,15 +160,19 @@ namespace LiveCaptionsTranscriber
                 (RecordingState.Paused or RecordingState.Stopped))
                 return;
 
-            ReleaseTranscriptView();
-            editOriginalText = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+            TranscriptPosition position = CaptureTranscriptPosition();
+            string visibleText = FullTranscription.Text;
+            editOriginalText = Transcriber.Caption?.FullTranscriptionText ?? visibleText;
+            position = position.Map(index => TranscriptCorrectionService.MapChangedPosition(visibleText, editOriginalText, index));
+            editOriginalPosition = position;
+            CloseSearch(releaseView: false);
             transcriptViewBuffer.Reset(editOriginalText);
-            FullTranscription.SetCurrentValue(TextBox.TextProperty, editOriginalText);
+            ApplyTranscriptView(editOriginalText, scrollToBottom: false);
             FullTranscription.IsReadOnly = false;
             ResetEditHistory();
             isEditing = true;
             FullTranscription.Focus();
-            FullTranscription.CaretIndex = FullTranscription.Text.Length;
+            RestoreTranscriptPosition(position);
             RefreshRecordingControls();
         }
 
@@ -189,10 +204,19 @@ namespace LiveCaptionsTranscriber
         private void FullTranscription_TextChanged(object sender, TextChangedEventArgs e)
         {
             RefreshEditCommandStates();
+            ownerWindow?.SetJumpToEnd(this);
         }
 
         private void FullTranscription_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control &&
+                transcriptPointerDown && FullTranscription.SelectionLength > 0)
+            {
+                e.Handled = true;
+                ApplicationCommands.Copy.Execute(null, FullTranscription);
+                return;
+            }
+
             if (!isEditing)
                 return;
 
@@ -217,7 +241,8 @@ namespace LiveCaptionsTranscriber
                 FullTranscription.SelectionLength <= 0)
                 return;
 
-            CloseSearch();
+            TranscriptPosition position = CaptureTranscriptPosition();
+            CloseSearch(releaseView: false);
             selectionAnchorDocument = FullTranscription.Text;
             correctionSelectionStart = FullTranscription.SelectionStart;
             correctionSelectionLength = FullTranscription.SelectionLength;
@@ -228,6 +253,7 @@ namespace LiveCaptionsTranscriber
             HoldTranscriptView();
             SelectionReplacementTextBox.Focus();
             SelectionReplacementTextBox.SelectAll();
+            RestoreTranscriptPosition(position);
         }
 
         private void CloseSelectionCorrection(bool releaseView)
@@ -235,6 +261,7 @@ namespace LiveCaptionsTranscriber
             if (!isSelectionCorrectionOpen)
                 return;
 
+            TranscriptPosition position = CaptureTranscriptPosition();
             isSelectionCorrectionOpen = false;
             SelectionCorrectionPanel.Visibility = Visibility.Collapsed;
             selectionAnchorDocument = string.Empty;
@@ -242,10 +269,13 @@ namespace LiveCaptionsTranscriber
             correctionSelectionLength = 0;
             SelectedCorrectionText.Text = string.Empty;
             SelectionReplacementTextBox.Text = string.Empty;
+            RestoreTranscriptPosition(position);
             if (releaseView)
             {
-                FullTranscription.Select(0, 0);
-                ReleaseTranscriptView();
+                string latest = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+                transcriptViewBuffer.Receive(latest);
+                ApplyTranscriptViewPreservingPosition(latest);
+                TryReleaseTranscriptView();
             }
             RefreshRecordingControls();
         }
@@ -266,13 +296,10 @@ namespace LiveCaptionsTranscriber
                     replacement,
                     addToVocabulary));
                 CloseSelectionCorrection(releaseView: true);
-                ownerWindow?.ShowSnackbar(
+                ownerWindow?.ShowEditorNotice(
                     addToVocabulary
                         ? "Correction added to Vocabulary"
-                        : "Selection corrected",
-                    addToVocabulary
-                        ? "This occurrence was corrected; future captions will use the rule."
-                        : "Only the selected occurrence was changed.");
+                        : "Selection corrected");
             }
             catch (Exception exception)
             {
@@ -321,6 +348,7 @@ namespace LiveCaptionsTranscriber
                     (RecordingState.Paused or RecordingState.Stopped))
                 return;
 
+            TranscriptPosition position = CaptureTranscriptPosition();
             CloseSelectionCorrection(releaseView: false);
             isSearchOpen = true;
             replaceMode = showReplace;
@@ -329,33 +357,39 @@ namespace LiveCaptionsTranscriber
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             HoldTranscriptView();
-            RefreshSearchResults(selectFirst: SearchTextBox.Text.Length > 0);
+            RefreshSearchResults();
             SearchTextBox.Focus();
             SearchTextBox.SelectAll();
+            RestoreTranscriptPosition(position);
         }
 
-        private void CloseSearch()
+        private void CloseSearch(bool releaseView = true)
         {
             if (!isSearchOpen)
                 return;
 
+            TranscriptPosition position = CaptureTranscriptPosition();
             isSearchOpen = false;
             replaceMode = false;
             SearchPanel.Visibility = Visibility.Collapsed;
             ReplaceControls.Visibility = Visibility.Collapsed;
-            FullTranscription.Select(0, 0);
             searchMatches.Clear();
             currentSearchMatch = -1;
-            ReleaseTranscriptView();
+            if (releaseView)
+            {
+                FullTranscription.Focus();
+                RestoreTranscriptPosition(position);
+                TryReleaseTranscriptView();
+            }
         }
 
         private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (isSearchOpen)
-                RefreshSearchResults(selectFirst: true);
+                RefreshSearchResults();
         }
 
-        private void RefreshSearchResults(bool selectFirst)
+        private void RefreshSearchResults()
         {
             searchMatches.Clear();
             currentSearchMatch = -1;
@@ -378,12 +412,7 @@ namespace LiveCaptionsTranscriber
 
             SearchResultText.Text = searchMatches.Count == 0
                 ? "0 / 0"
-                : $"1 / {searchMatches.Count}";
-            if (selectFirst && searchMatches.Count > 0)
-            {
-                currentSearchMatch = 0;
-                SelectCurrentSearchMatch();
-            }
+                : $"– / {searchMatches.Count}";
         }
 
         private void SelectCurrentSearchMatch()
@@ -406,7 +435,7 @@ namespace LiveCaptionsTranscriber
                 return;
 
             currentSearchMatch = currentSearchMatch < 0
-                ? 0
+                ? (direction < 0 ? searchMatches.Count - 1 : 0)
                 : (currentSearchMatch + direction + searchMatches.Count) %
                     searchMatches.Count;
             SelectCurrentSearchMatch();
@@ -428,12 +457,14 @@ namespace LiveCaptionsTranscriber
             if (!isSearchOpen)
                 return;
 
+            TranscriptPosition position = CaptureTranscriptPosition();
             replaceMode = !replaceMode;
             ReplaceControls.Visibility = replaceMode
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             if (replaceMode)
                 ReplaceTextBox.Focus();
+            RestoreTranscriptPosition(position);
         }
 
         private async void ReplaceAllButton_Click(object sender, RoutedEventArgs e)
@@ -460,13 +491,15 @@ namespace LiveCaptionsTranscriber
                 }
 
                 string latest = Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
+                string before = FullTranscription.Text;
+                TranscriptPosition position = CaptureTranscriptPosition();
                 transcriptViewBuffer.Reset(latest);
                 transcriptViewBuffer.Hold();
                 ApplyTranscriptView(latest, scrollToBottom: false);
-                RefreshSearchResults(selectFirst: true);
-                ownerWindow?.ShowSnackbar(
-                    "Replacement applied",
-                    $"Replaced {replacements} occurrence(s)." );
+                RestoreTranscriptPosition(position.Map(index =>
+                    TranscriptCorrectionService.MapReplacementPosition(before, find, replacement, index)));
+                RefreshSearchResults();
+                ownerWindow?.ShowEditorNotice($"Replaced {replacements} occurrence(s)");
             }
             catch (Exception exception)
             {
@@ -496,9 +529,7 @@ namespace LiveCaptionsTranscriber
                 await Task.Run(() => Transcriber.AddVocabularyRule(
                     find,
                     replacement));
-                ownerWindow?.ShowSnackbar(
-                    "Added to Vocabulary",
-                    "Future captions and future sessions will use this correction.");
+                ownerWindow?.ShowEditorNotice("Added to Vocabulary");
             }
             catch (Exception exception)
             {
@@ -538,12 +569,6 @@ namespace LiveCaptionsTranscriber
             {
                 Clipboard.SetText(FullTranscription.SelectedText);
                 e.Handled = true;
-                if (!isEditing)
-                {
-                    Dispatcher.BeginInvoke(
-                        new Action(ReleaseTranscriptView),
-                        DispatcherPriority.Background);
-                }
             }
             catch
             {
@@ -555,10 +580,16 @@ namespace LiveCaptionsTranscriber
             object sender,
             MouseButtonEventArgs e)
         {
-            if (isEditing)
+            if (e.OriginalSource is not DependencyObject source ||
+                !IsDescendantOrSelf(source, FullTranscription))
                 return;
 
             transcriptPointerDown = true;
+            ownerWindow?.SetJumpToEnd(this);
+            dragSelectionAnchor = Math.Max(0,
+                FullTranscription.GetCharacterIndexFromPoint(e.GetPosition(FullTranscription), true));
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                dragSelectionAnchor = FullTranscription.CaretIndex;
             HoldTranscriptView();
         }
 
@@ -566,38 +597,77 @@ namespace LiveCaptionsTranscriber
             object sender,
             MouseButtonEventArgs e)
         {
-            transcriptPointerDown = false;
+            EndSelectionDrag();
             if (!isEditing && FullTranscription.SelectionLength == 0 && IsTranscriptAtBottom())
-                ReleaseTranscriptView();
+                TryReleaseTranscriptView();
         }
 
         private void TranscriptionScrollViewer_LostMouseCapture(
             object sender,
             MouseEventArgs e)
         {
-            transcriptPointerDown = false;
+            EndSelectionDrag();
         }
 
         private void TranscriptionScrollViewer_PreviewMouseMove(
             object sender,
             MouseEventArgs e)
         {
-            if (isEditing || !transcriptPointerDown ||
-                e.LeftButton != MouseButtonState.Pressed)
+            if (!transcriptPointerDown)
                 return;
+
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndSelectionDrag();
+                return;
+            }
 
             Point position = e.GetPosition(TranscriptionScrollViewer);
-            bool outside = position.X < 0 || position.Y < 0 ||
-                position.X > TranscriptionScrollViewer.ActualWidth ||
-                position.Y > TranscriptionScrollViewer.ActualHeight;
-            if (!outside)
-                return;
+            if (position.Y < 0 || position.Y >= TranscriptionScrollViewer.ViewportHeight)
+                selectionScrollTimer.Start();
+            else
+                selectionScrollTimer.Stop();
+        }
 
+        private void EndSelectionDrag()
+        {
             transcriptPointerDown = false;
-            FullTranscription.ReleaseMouseCapture();
-            TranscriptionScrollViewer.ReleaseMouseCapture();
-            Mouse.Capture(null);
-            e.Handled = true;
+            selectionScrollTimer.Stop();
+            ownerWindow?.SetJumpToEnd(this);
+        }
+
+        private void ScrollWhileSelecting(object? sender, EventArgs e)
+        {
+            if (!transcriptPointerDown || Mouse.LeftButton != MouseButtonState.Pressed)
+            {
+                EndSelectionDrag();
+                return;
+            }
+
+            Point pointer = Mouse.GetPosition(TranscriptionScrollViewer);
+            double height = TranscriptionScrollViewer.ViewportHeight;
+            if (height <= 0 || (pointer.Y >= 0 && pointer.Y < height))
+            {
+                selectionScrollTimer.Stop();
+                return;
+            }
+
+            bool up = pointer.Y < 0;
+            TranscriptionScrollViewer.ScrollToVerticalOffset(
+                TranscriptionScrollViewer.VerticalOffset + (up ? -18 : 18));
+            TranscriptionScrollViewer.UpdateLayout();
+            var edge = new Point(Math.Clamp(pointer.X, 1,
+                Math.Max(1, TranscriptionScrollViewer.ViewportWidth - 1)), up ? 1 : Math.Max(1, height - 1));
+            int index = FullTranscription.GetCharacterIndexFromPoint(
+                TranscriptionScrollViewer.TranslatePoint(edge, FullTranscription), true);
+            if (index >= 0)
+            {
+                if (!up && IsTranscriptAtBottom())
+                    index = FullTranscription.Text.Length;
+                if (up && TranscriptionScrollViewer.VerticalOffset <= 0)
+                    index = 0;
+                FullTranscription.Select(Math.Min(index, dragSelectionAnchor), Math.Abs(index - dragSelectionAnchor));
+            }
         }
 
         private void TranscriptionScrollViewer_PreviewMouseWheel(
@@ -655,7 +725,7 @@ namespace LiveCaptionsTranscriber
             if (!isEditing && !isApplyingTranscriptView &&
                 transcriptViewBuffer.IsHeld && !transcriptPointerDown &&
                 FullTranscription.SelectionLength == 0 && IsTranscriptAtBottom())
-                ReleaseTranscriptView();
+                TryReleaseTranscriptView();
         }
 
         private void TranscriptionScrollViewer_LostKeyboardFocus(
@@ -668,7 +738,7 @@ namespace LiveCaptionsTranscriber
                 IsDescendantOrSelf(nextFocus, TranscriptionScrollViewer))
                 return;
 
-            ReleaseTranscriptView();
+            TryReleaseTranscriptView();
         }
 
         private void CaptionPage_PreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -684,12 +754,19 @@ namespace LiveCaptionsTranscriber
                     IsDescendantOrSelf(source, EditButton))
                 return;
 
-            ReleaseTranscriptView();
+            TryReleaseTranscriptView();
         }
 
         private void CaptionPage_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             ModifierKeys modifiers = Keyboard.Modifiers;
+            if (isSearchOpen && e.Key == Key.Enter &&
+                e.OriginalSource is DependencyObject focus && IsDescendantOrSelf(focus, SearchPanel))
+            {
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key == Key.F && modifiers == ModifierKeys.Control)
             {
                 if (Transcriber.CurrentRecordingState is
@@ -710,13 +787,6 @@ namespace LiveCaptionsTranscriber
                 }
                 return;
             }
-            if (isSearchOpen && e.Key == Key.Enter)
-            {
-                MoveToSearchMatch(
-                    modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
-                e.Handled = true;
-                return;
-            }
             if (isSearchOpen && e.Key == Key.Escape)
             {
                 CloseSearch();
@@ -731,7 +801,14 @@ namespace LiveCaptionsTranscriber
             }
             if (!isEditing && e.Key == Key.Escape && transcriptViewBuffer.IsHeld)
             {
-                ReleaseTranscriptView();
+                if (!transcriptPointerDown && FullTranscription.SelectionLength > 0 &&
+                    FullTranscription.IsKeyboardFocusWithin)
+                {
+                    TranscriptPosition position = CaptureTranscriptPosition();
+                    int caret = FullTranscription.CaretIndex;
+                    RestoreTranscriptPosition(position with { Start = caret, End = caret });
+                }
+                TryReleaseTranscriptView();
                 e.Handled = true;
             }
         }
@@ -739,8 +816,6 @@ namespace LiveCaptionsTranscriber
         private void OwnerWindow_Deactivated(object? sender, EventArgs e)
         {
             ResetWheelInput(sender, e);
-            if (!isEditing && !isSearchOpen && !isSelectionCorrectionOpen)
-                ReleaseTranscriptView();
         }
 
         private void ResetWheelInput(object? sender, EventArgs e)
@@ -755,15 +830,80 @@ namespace LiveCaptionsTranscriber
                 transcriptViewBuffer.Hold();
         }
 
-        private void ReleaseTranscriptView()
+        private void TryReleaseTranscriptView()
         {
             if (isEditing || isSearchOpen || isSelectionCorrectionOpen ||
+                transcriptPointerDown || FullTranscription.SelectionLength > 0 ||
                 !transcriptViewBuffer.IsHeld)
                 return;
 
             transcriptViewBuffer.Receive(
                 Transcriber.Caption?.FullTranscriptionText ?? string.Empty);
-            ApplyTranscriptView(transcriptViewBuffer.Release(), scrollToBottom: true);
+            string text = transcriptViewBuffer.Release();
+            if (IsTranscriptAtBottom() && Transcriber.CurrentRecordingState == RecordingState.Recording)
+                ApplyTranscriptView(text, scrollToBottom: true);
+            else
+                ApplyTranscriptViewPreservingPosition(text);
+        }
+
+        internal bool CanJumpToEnd => IsLoaded && !isEditing && !transcriptPointerDown &&
+            FullTranscription.SelectionLength == 0 && FullTranscription.Text.Length > 0;
+
+        internal void JumpToEnd()
+        {
+            if (!CanJumpToEnd)
+                return;
+
+            if (isSearchOpen || isSelectionCorrectionOpen)
+                TranscriptionScrollViewer.ScrollToBottom();
+            else
+            {
+                transcriptViewBuffer.Receive(Transcriber.Caption?.FullTranscriptionText ?? string.Empty);
+                ApplyTranscriptView(transcriptViewBuffer.Release(), scrollToBottom: true);
+            }
+        }
+
+        private readonly record struct TranscriptPosition(int Start, int End, int TopCharacter, double TopInset, double Offset)
+        {
+            public TranscriptPosition Map(Func<int, int> map) =>
+                this with { Start = map(Start), End = map(End), TopCharacter = map(TopCharacter) };
+        }
+
+        private TranscriptPosition CaptureTranscriptPosition()
+        {
+            Point top = TranscriptionScrollViewer.TranslatePoint(new Point(1, 1), FullTranscription);
+            int character = Math.Max(0, FullTranscription.GetCharacterIndexFromPoint(top, true));
+            Rect bounds = FullTranscription.GetRectFromCharacterIndex(character);
+            return new TranscriptPosition(FullTranscription.SelectionStart,
+                FullTranscription.SelectionStart + FullTranscription.SelectionLength,
+                character, bounds.IsEmpty ? 0 : top.Y - bounds.Y, TranscriptionScrollViewer.VerticalOffset);
+        }
+
+        private void RestoreTranscriptPosition(TranscriptPosition position)
+        {
+            int length = FullTranscription.Text.Length;
+            int start = Math.Clamp(position.Start, 0, length);
+            int end = Math.Clamp(position.End, start, length);
+            if (FullTranscription.SelectionStart != start || FullTranscription.SelectionLength != end - start)
+                FullTranscription.Select(start, end - start);
+
+            UpdateLayout();
+            Rect top = FullTranscription.GetRectFromCharacterIndex(Math.Clamp(position.TopCharacter, 0, length));
+            double offset = top.IsEmpty ? position.Offset :
+                TranscriptionScrollViewer.VerticalOffset +
+                FullTranscription.TranslatePoint(top.TopLeft, TranscriptionScrollViewer).Y + position.TopInset - 1;
+            TranscriptionScrollViewer.ScrollToVerticalOffset(Math.Max(0, offset));
+        }
+
+        private void ApplyTranscriptViewPreservingPosition(string text)
+        {
+            if (isEditing || FullTranscription.Text == text)
+                return;
+
+            string before = FullTranscription.Text;
+            TranscriptPosition position = CaptureTranscriptPosition();
+            ApplyTranscriptView(text, scrollToBottom: false);
+            RestoreTranscriptPosition(position.Map(index => TranscriptCorrectionService.MapChangedPosition(before, text, index)));
         }
 
         private void ApplyTranscriptView(string text, bool scrollToBottom)
@@ -786,7 +926,8 @@ namespace LiveCaptionsTranscriber
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!isEditing && !transcriptViewBuffer.IsHeld)
+                    if (!isEditing && !transcriptViewBuffer.IsHeld && !transcriptPointerDown &&
+                        FullTranscription.SelectionLength == 0)
                         TranscriptionScrollViewer.ScrollToBottom();
                 }), DispatcherPriority.Background);
             }
@@ -817,26 +958,12 @@ namespace LiveCaptionsTranscriber
 
         public void PrepareForWindowDrag()
         {
-            transcriptPointerDown = false;
+            EndSelectionDrag();
             FullTranscription.ReleaseMouseCapture();
             TranscriptionScrollViewer.ReleaseMouseCapture();
             if (Mouse.Captured is DependencyObject captured &&
                 IsDescendantOrSelf(captured, TranscriptionScrollViewer))
                 Mouse.Capture(null);
-        }
-
-        public bool HasTranscriptMouseCapture()
-        {
-            return Mouse.Captured is DependencyObject captured &&
-                IsDescendantOrSelf(captured, TranscriptionScrollViewer);
-        }
-
-        public bool IsPointerInsideTranscript()
-        {
-            Point position = Mouse.GetPosition(TranscriptionScrollViewer);
-            return position.X >= 0 && position.Y >= 0 &&
-                position.X <= TranscriptionScrollViewer.ActualWidth &&
-                position.Y <= TranscriptionScrollViewer.ActualHeight;
         }
 
         private async void ApplyEditButton_Click(object sender, RoutedEventArgs e)
@@ -849,7 +976,7 @@ namespace LiveCaptionsTranscriber
             {
                 await Task.Run(() => Transcriber.ApplyEditedTranscript(editedText));
                 ExitEditMode(restoreOriginal: false);
-                ShowTemporaryMessage("Edits saved");
+                ownerWindow?.ShowEditorNotice("Edits saved");
             }
             catch (Exception exception)
             {
@@ -916,6 +1043,8 @@ namespace LiveCaptionsTranscriber
 
         private void ExitEditMode(bool restoreOriginal)
         {
+            string before = FullTranscription.Text;
+            TranscriptPosition position = restoreOriginal ? editOriginalPosition : CaptureTranscriptPosition();
             isEditing = false;
             FullTranscription.IsReadOnly = true;
             string displayedText = restoreOriginal
@@ -923,10 +1052,14 @@ namespace LiveCaptionsTranscriber
                 : Transcriber.Caption?.FullTranscriptionText ?? string.Empty;
             transcriptViewBuffer.Reset(displayedText);
             isApplyingTranscriptView = true;
-            FullTranscription.SetCurrentValue(TextBox.TextProperty, displayedText);
+            if (before != displayedText)
+                FullTranscription.SetCurrentValue(TextBox.TextProperty, displayedText);
             isApplyingTranscriptView = false;
             ResetEditHistory();
             editOriginalText = string.Empty;
+            FullTranscription.Focus();
+            RestoreTranscriptPosition(restoreOriginal ? position :
+                position.Map(index => TranscriptCorrectionService.MapChangedPosition(before, displayedText, index)));
             RefreshRecordingControls();
         }
 
@@ -1024,6 +1157,7 @@ namespace LiveCaptionsTranscriber
 
         private void RefreshRecordingControls()
         {
+            ownerWindow?.SetJumpToEnd(this);
             RecordingState state = Transcriber.CurrentRecordingState;
             bool isStarting = state == RecordingState.Starting;
 

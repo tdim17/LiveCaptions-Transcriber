@@ -145,6 +145,45 @@ namespace LiveCaptionsTranscriber.utils
                 : pattern.Replace(text, _ => replacement ?? string.Empty);
         }
 
+        internal static int MapReplacementPosition(string text, string find, string replacement, int position)
+        {
+            if (string.IsNullOrWhiteSpace(find))
+                return position;
+
+            int shift = 0;
+            foreach (Match match in CreatePattern(find).Matches(text))
+            {
+                if (position <= match.Index)
+                    break;
+                if (position < match.Index + match.Length)
+                    return match.Index + shift + Math.Min(position - match.Index, replacement.Length);
+                shift += replacement.Length - match.Length;
+            }
+
+            return position + shift;
+        }
+
+        internal static int MapChangedPosition(string before, string after, int position)
+        {
+            int commonPrefix = 0;
+            while (commonPrefix < Math.Min(before.Length, after.Length) &&
+                before[commonPrefix] == after[commonPrefix])
+                commonPrefix++;
+            if (position <= commonPrefix)
+                return position;
+
+            int beforeEnd = before.Length;
+            int afterEnd = after.Length;
+            while (beforeEnd > commonPrefix && afterEnd > commonPrefix &&
+                before[beforeEnd - 1] == after[afterEnd - 1])
+            {
+                beforeEnd--;
+                afterEnd--;
+            }
+
+            return position >= beforeEnd ? afterEnd + position - beforeEnd : Math.Min(position, afterEnd);
+        }
+
         private void LoadPersistentRules()
         {
             if (string.IsNullOrWhiteSpace(persistentPath) || !File.Exists(persistentPath))
