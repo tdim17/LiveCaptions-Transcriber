@@ -56,6 +56,12 @@ namespace LiveCaptionsTranscriber.utils
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool SetForegroundWindow(nint hWnd);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern nint FindWindow(string? className, string windowName);
+
+        [DllImport("user32.dll")]
+        public static extern bool FlashWindow(nint hWnd, bool invert);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool MoveWindow(
             nint hWnd,

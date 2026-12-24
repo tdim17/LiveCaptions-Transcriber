@@ -27,6 +27,10 @@ namespace LiveCaptionsTranscriber
         private readonly DispatcherTimer selectionScrollTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
         private bool rawLogRequested;
         private bool recordingCommandPending;
+        private bool? manualCompactControls;
+        private bool compactControlsUpdatePending;
+        private double minimumExpandedViewport = 350;
+        private TranscriptPosition? resizePosition;
         private bool isSearchOpen;
         private bool isSelectionCorrectionOpen;
         private bool replaceMode;
@@ -45,6 +49,8 @@ namespace LiveCaptionsTranscriber
         public CaptionPage()
         {
             InitializeComponent();
+            RestoreMp3Bitrate();
+            Mp3BitrateBox.SelectionChanged += Mp3BitrateChanged;
             DataContext = Transcriber.Caption;
             instance = this;
             FullTranscription.CommandBindings.Add(
@@ -1094,6 +1100,35 @@ namespace LiveCaptionsTranscriber
 
         private void Mp3OptionChanged(object sender, RoutedEventArgs e) => RefreshMp3Option();
 
+        private void RestoreMp3Bitrate()
+        {
+            int bitrate = Transcriber.Setting?.Mp3BitrateKbps ?? 128;
+            Mp3BitrateBox.SelectedItem = Mp3BitrateBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => int.TryParse(item.Tag as string, out int value) && value == bitrate)
+                ?? Mp3BitrateBox.Items[2];
+        }
+
+        private void Mp3BitrateChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (Transcriber.Setting is not { } settings ||
+                Mp3BitrateBox.SelectedItem is not ComboBoxItem item ||
+                !int.TryParse(item.Tag as string, out int bitrate) || settings.Mp3BitrateKbps == bitrate)
+                return;
+
+            int previous = settings.Mp3BitrateKbps;
+            settings.Mp3BitrateKbps = bitrate;
+            try
+            {
+                settings.Save();
+            }
+            catch (Exception error)
+            {
+                settings.Mp3BitrateKbps = previous;
+                RestoreMp3Bitrate();
+                ownerWindow?.ShowSnackbar("Unable to save MP3 bitrate", error.Message, true);
+            }
+        }
+
         private void RefreshMp3Option()
         {
             if (Mp3BitrateBox != null)
@@ -1175,8 +1210,82 @@ namespace LiveCaptionsTranscriber
         private void ConstrainToNavigationViewport(double viewportHeight)
         {
             if (viewportHeight > 0)
+            {
+                bool compact = CompactRecordingControls.Visibility == Visibility.Visible;
+                if (IsLoaded && ActualHeight > 0 && DesiredCompactControls(viewportHeight, compact) != compact)
+                    resizePosition ??= CaptureTranscriptPosition();
                 Height = viewportHeight;
+                UpdateCompactControls();
+            }
         }
+
+        internal void ToggleCompactControls()
+        {
+            if (Transcriber.CurrentRecordingState != RecordingState.Recording)
+                return;
+
+            manualCompactControls = CompactRecordingControls.Visibility != Visibility.Visible;
+            UpdateCompactControls();
+        }
+
+        internal void UpdateCompactControls()
+        {
+            if (compactControlsUpdatePending || !IsLoaded)
+                return;
+
+            compactControlsUpdatePending = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                compactControlsUpdatePending = false;
+                if (IsLoaded)
+                    ApplyCompactControls();
+            }));
+        }
+
+        private void ApplyCompactControls()
+        {
+            bool recording = Transcriber.CurrentRecordingState == RecordingState.Recording;
+            bool compact = CompactRecordingControls.Visibility == Visibility.Visible;
+            if (!recording)
+                manualCompactControls = null;
+
+            if (!compact && ExpandedRecordingControls.ActualHeight > 0)
+            {
+                // Leave room for Current, card margins and several transcript lines.
+                minimumExpandedViewport = ExpandedRecordingControls.ActualHeight + 200;
+            }
+
+            bool shouldCompact = DesiredCompactControls(ActualHeight, compact);
+            ownerWindow?.SetCompactControlsButton(recording, shouldCompact);
+            TranscriptPosition? positionBeforeResize = resizePosition;
+            resizePosition = null;
+            if (shouldCompact == compact)
+                return;
+
+            bool followEnd = !transcriptViewBuffer.IsHeld && !transcriptPointerDown &&
+                FullTranscription.SelectionLength == 0 && IsTranscriptAtBottom();
+            TranscriptPosition position = positionBeforeResize ?? CaptureTranscriptPosition();
+            bool wasApplying = isApplyingTranscriptView;
+            isApplyingTranscriptView = true;
+            try
+            {
+                ExpandedRecordingControls.Visibility = shouldCompact ? Visibility.Collapsed : Visibility.Visible;
+                CompactRecordingControls.Visibility = shouldCompact ? Visibility.Visible : Visibility.Collapsed;
+                if (followEnd)
+                    TranscriptionScrollViewer.ScrollToBottom();
+                else
+                    RestoreTranscriptPosition(position);
+            }
+            finally
+            {
+                isApplyingTranscriptView = wasApplying;
+            }
+        }
+
+        private bool DesiredCompactControls(double viewportHeight, bool compact) =>
+            Transcriber.CurrentRecordingState == RecordingState.Recording &&
+            (manualCompactControls ?? (Transcriber.Setting?.AutoCompactRecordingControls == true &&
+                viewportHeight < minimumExpandedViewport + (compact ? 24 : 0)));
 
         private void RefreshRecordingControls()
         {
@@ -1187,6 +1296,7 @@ namespace LiveCaptionsTranscriber
             StartButton.IsEnabled = !recordingCommandPending && !isEditing &&
                 state is (RecordingState.Ready or RecordingState.Stopped);
             PauseButton.IsEnabled = !recordingCommandPending && !isEditing && state == RecordingState.Recording;
+            CompactPauseButton.IsEnabled = PauseButton.IsEnabled;
             ResumeButton.IsEnabled = !recordingCommandPending && !isEditing && state == RecordingState.Paused;
             StopButton.IsEnabled = !recordingCommandPending && !isEditing &&
                 state is (RecordingState.Recording or RecordingState.Paused);
@@ -1241,6 +1351,7 @@ namespace LiveCaptionsTranscriber
             RecordingStatusBanner.ToolTip = state == RecordingState.Paused
                 ? "Live Captions remain active; the recording is paused"
                 : null;
+            RecordingStatusBanner.MinWidth = state == RecordingState.Paused ? 196 : 0;
 
             if (state == RecordingState.Recording)
             {
@@ -1268,6 +1379,7 @@ namespace LiveCaptionsTranscriber
             OpenResultsButton.ToolTip = string.IsNullOrEmpty(filePath)
                 ? AppPaths.TranscriptsDirectory
                 : filePath;
+            UpdateCompactControls();
         }
 
         private async void ShowTemporaryMessage(string message)

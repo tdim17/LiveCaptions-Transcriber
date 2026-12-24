@@ -74,6 +74,9 @@
                                     <MenuItem
                                         Header="Caption style..."
                                         Click="CaptionStyleMenuItem_Click" />
+                                    <MenuItem x:Name="AutoCompactMenuItem"
+                                              Header="Compact controls in short windows"
+                                              IsCheckable="True" Click="AutoCompactMenuItem_Click" />
                                     <Separator />
                                     <MenuItem
                                         x:Name="SaveDiagnosticLogMenuItem"
@@ -82,6 +85,15 @@
                                         Click="SaveDiagnosticLogMenuItem_Click" />
                                 </ContextMenu>
                             </ui:Button.ContextMenu>
+                        </ui:Button>
+                        <ui:Button x:Name="CompactControlsButton" Margin="0,0,5,0"
+                                   Appearance="Transparent" Visibility="Collapsed"
+                                   Click="CompactControlsButton_Click"
+                                   ToolTip="Collapse recording controls"
+                                   AutomationProperties.Name="Collapse recording controls">
+                            <Path Data="M2,3 H14 M2,12 H14 M5,6 L8,9 L11,6"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ui:Button}}}"
+                                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         </ui:Button>
                         <ui:Button
                             x:Name="TopmostButton"

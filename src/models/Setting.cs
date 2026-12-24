@@ -26,6 +26,8 @@ namespace LiveCaptionsTranscriber.models
 
         public int MaxIdleInterval => maxIdleInterval;
         public bool SaveDiagnosticLog { get; set; }
+        public int Mp3BitrateKbps { get; set; } = 128;
+        public bool AutoCompactRecordingControls { get; set; }
         public int MaxSyncInterval
         {
             get => maxSyncInterval;

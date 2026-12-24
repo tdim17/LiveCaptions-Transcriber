@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -33,6 +34,7 @@ namespace LiveCaptionsTranscriber
             InitializeComponent();
             ApplicationThemeManager.ApplySystemTheme();
             SaveDiagnosticLogMenuItem.IsChecked = Transcriber.Setting?.SaveDiagnosticLog == true;
+            AutoCompactMenuItem.IsChecked = Transcriber.Setting?.AutoCompactRecordingControls == true;
             ScrollDiagnosticLog.SetEnabled(SaveDiagnosticLogMenuItem.IsChecked);
             AddHandler(Mouse.PreviewMouseDownEvent,
                 new MouseButtonEventHandler(LogWindowMouseDown), handledEventsToo: true);
@@ -254,6 +256,38 @@ namespace LiveCaptionsTranscriber
                 return;
             jumpToEndPage = null;
             JumpToEndButton.Visibility = Visibility.Collapsed;
+            CompactControlsButton.Visibility = Visibility.Collapsed;
+        }
+
+        internal void SetCompactControlsButton(bool available, bool compact)
+        {
+            CompactControlsButton.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+            string label = compact ? "Expand recording controls" : "Collapse recording controls";
+            CompactControlsButton.ToolTip = label;
+            AutomationProperties.SetName(CompactControlsButton, label);
+        }
+
+        private void CompactControlsButton_Click(object sender, RoutedEventArgs e) =>
+            jumpToEndPage?.ToggleCompactControls();
+
+        private void AutoCompactMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (Transcriber.Setting is not { } settings)
+                return;
+
+            bool previous = settings.AutoCompactRecordingControls;
+            settings.AutoCompactRecordingControls = AutoCompactMenuItem.IsChecked;
+            try
+            {
+                settings.Save();
+                jumpToEndPage?.UpdateCompactControls();
+            }
+            catch (Exception error)
+            {
+                settings.AutoCompactRecordingControls = previous;
+                AutoCompactMenuItem.IsChecked = previous;
+                ShowSnackbar("Unable to save panel preference", error.Message, true);
+            }
         }
 
         private void JumpToEndButton_Click(object sender, RoutedEventArgs e) => jumpToEndPage?.JumpToEnd();
