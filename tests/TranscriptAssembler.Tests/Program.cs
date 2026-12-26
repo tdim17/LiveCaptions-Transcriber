@@ -72,6 +72,45 @@ static void AudioPacketsFollowDeviceFrames()
     AssertTrue(rounded.Place(1441, 441, 1322, 1840, false) == 1323, "timeline resumes after reported gap");
 }
 
+static void OnlyShortReportedSystemGapsAreInterpolated()
+{
+    static byte[] Mix(int gap, long reportedGap, bool mic)
+    {
+        using var audio = new MemoryStream();
+        var mixer = new AudioSegmentMixer(100);
+        mixer.Add(100, new short[] { 1000, -1000 }, mic);
+        mixer.WriteThrough(audio, 101);
+        mixer.Add(101 + gap, new short[] { 3200, 1200 }, mic, reportedGap);
+        mixer.WriteThrough(audio, 102 + gap);
+        return audio.ToArray();
+    }
+
+    byte[] corrected = Mix(10, 10, false);
+    byte[] original = Mix(10, 0, false);
+    AssertTrue(corrected.Length == 12 * 2 * sizeof(short) && corrected.Length == original.Length,
+        "interpolation preserves frame count and duration");
+    for (int frame = 0; frame < 12; frame++)
+    {
+        AssertTrue(BitConverter.ToInt16(corrected, frame * 4) == 1000 + frame * 200 &&
+            BitConverter.ToInt16(corrected, frame * 4 + 2) == -1000 + frame * 200,
+            "both channels interpolate while the two recorded endpoints stay intact");
+    }
+    AssertTrue(BitConverter.ToInt16(Mix(1, 1, false), 4) == 2100, "one-frame discontinuity is smoothed");
+    AssertTrue(BitConverter.ToInt16(original, 4) == 0, "unreported gap stays silent");
+    AssertTrue(Mix(11, 11, false).SequenceEqual(Mix(11, 0, false)), "longer gap stays silent");
+    AssertTrue(Mix(10, 9, false).SequenceEqual(original), "silence beyond the reported gap is untouched");
+    AssertTrue(Mix(10, 10, true).SequenceEqual(Mix(10, 0, true)), "microphone is unaffected");
+
+    var timeline = new AudioPacketTimeline(44100, 44100);
+    timeline.Place(0, 441, 1000, 1500, false);
+    timeline.Place(451, 441, 1441, 1950, true);
+    AssertTrue(timeline.ReportedGapFrames == 10, "WASAPI flag and device counter identify the gap");
+    timeline.Place(900, 441, 1900, 2400, false);
+    AssertTrue(timeline.ReportedGapFrames == 0, "unflagged jumps are not interpolated");
+    timeline.Place(0, 441, 4000, 4500, true, afterIdle: true);
+    AssertTrue(timeline.ReportedGapFrames == 0, "idle restart is not interpolated");
+}
+
 static void AudioSourcesStayAlignedAcrossPauseAndResume()
 {
     using var audio = new MemoryStream();
@@ -599,6 +638,7 @@ static void VocabularyRuleCanStartAfterExistingText()
 
 AudioMixerKeepsOnlyRecordedFrames();
 AudioPacketsFollowDeviceFrames();
+OnlyShortReportedSystemGapsAreInterpolated();
 AudioSourcesStayAlignedAcrossPauseAndResume();
 WheelScrollsOneLinePerDetentInEitherDirection();
 TranscriptPositionsStayAtTheEditedFragment();

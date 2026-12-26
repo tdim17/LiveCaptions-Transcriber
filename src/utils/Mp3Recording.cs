@@ -252,7 +252,8 @@ internal sealed class Mp3Recording : IDisposable
                     {
                         var samples = new short[frames * Channels];
                         Marshal.Copy(data, samples, 0, samples.Length);
-                        segment?.Add(frame, samples, isMicrophone);
+                        segment?.Add(frame, samples, isMicrophone,
+                            isMicrophone ? 0 : active.Timeline.ReportedGapFrames);
                     }
                 }
                 finally

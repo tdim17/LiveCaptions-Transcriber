@@ -9,10 +9,12 @@ internal sealed class AudioPacketTimeline(int deviceRate, int outputRate)
     private int? positionRate;
 
     public long? EndFrame { get; private set; }
+    public long ReportedGapFrames { get; private set; }
 
     public long Place(long deviceFrame, int frameCount, long? clockFrame, long observedFrame,
         bool discontinuity, bool afterIdle = false)
     {
+        ReportedGapFrames = 0;
         long start;
         if (previousDeviceFrame is not long previous || afterIdle || deviceFrame < previous ||
             (discontinuity && deviceFrame == previous))
@@ -45,6 +47,7 @@ internal sealed class AudioPacketTimeline(int deviceRate, int outputRate)
                     // Count the reported gap once, without also carrying forward
                     // the rounding adjustment from the preceding packets.
                     long step = (long)Math.Round((deviceFrame - previous) * ratio);
+                    ReportedGapFrames = Math.Max(0, step - previousFrameCount);
                     start = end + step - previousFrameCount;
                     anchorDeviceFrame = deviceFrame;
                     anchorOutputFrame = start;
